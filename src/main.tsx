@@ -2,6 +2,7 @@ import '@logseq/libs'
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { runPendingMigrations } from './annotations'
 import App from './App'
 import { installHostLinks } from './host-links'
 import { watchNativePdf } from './native-pdf'
@@ -26,7 +27,21 @@ async function refreshTheme() {
   }
 }
 
-function main() {
+async function migrateWhenReady() {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const result = await runPendingMigrations()
+    // getTag can be empty briefly while a DB graph is still hydrating. Keep the
+    // check in the background; a truly fresh graph simply ends this short loop.
+    if (result !== 'not-ready' && result !== 'empty') return
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+}
+
+async function main() {
+  if (!import.meta.env.VITE_IS_MOCK) {
+    if (!await logseq.App.checkCurrentIsDbGraph()) return
+  }
+
   const root = createRoot(document.getElementById('app')!)
   root.render(<App />)
   if (import.meta.env.VITE_IS_MOCK) return
@@ -36,6 +51,7 @@ function main() {
   const host = window.parent.document
   const links = installHostLinks(host)
   links.refreshGraph()
+  void migrateWhenReady().catch(console.error)
   const stopWatchingPdf = watchNativePdf(host, () => {
     // A native PDF only competes with the reader docked in the main window.
     if (useViewerStore.getState().presentation !== 'external') closeViewer()
@@ -44,6 +60,7 @@ function main() {
     logseq.App.onCurrentGraphChanged(() => {
       closeViewer()
       links.refreshGraph()
+      void migrateWhenReady().catch(console.error)
     }),
     logseq.App.onThemeModeChanged(() => { void refreshTheme() }),
     logseq.App.onThemeChanged(() => { void refreshTheme() })
@@ -64,5 +81,5 @@ function main() {
   })
 }
 
-if (import.meta.env.VITE_IS_MOCK) main()
-else logseq.ready(main).catch(console.error)
+if (import.meta.env.VITE_IS_MOCK) void main().catch(console.error)
+else logseq.ready(() => { void main().catch(console.error) })

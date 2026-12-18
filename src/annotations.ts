@@ -1,12 +1,13 @@
 import { type Archive, isUuid } from './archive'
 import { HighlightColor } from './editor'
-import { logseq as manifest } from '../package.json'
+import { logseq as manifest, version as pluginVersion } from '../package.json'
 
 const tagName = 'Web Archive Annotation'
 const tagIdent = `plugin.class.${manifest.id}/WebArchiveAnnotation`
 const propertyNamespace = `plugin.property.${manifest.id}`
 const sourceProperty = 'archive-source'
 const highlightProperty = 'archive-highlight'
+const migrationFile = 'migrations.json'
 
 export interface SerializedRange {
   uid: string
@@ -89,6 +90,11 @@ type AssertCurrent = () => void
 
 type ChangeListener = () => void
 const changeListeners = new Set<ChangeListener>()
+let migrationRun = 0
+
+// Tag UUIDs are graph-local. A verified tag skips schema reads and writes for
+// the rest of this plugin session; persistent version state lives in the graph.
+const verifiedSchemas = new Set<string>()
 
 export function onAnnotationsChanged(listener: ChangeListener) {
   changeListeners.add(listener)
@@ -105,29 +111,119 @@ function notifyAnnotationsChanged() {
   }
 }
 
+function compareVersions(left: string, right: string) {
+  const parse = (version: string) => {
+    const [core, prerelease = ''] = version.replace(/^v/, '').split('-', 2)
+    return { numbers: core.split('.').map(part => Number.parseInt(part, 10) || 0), prerelease }
+  }
+  const a = parse(left)
+  const b = parse(right)
+  for (let index = 0; index < Math.max(a.numbers.length, b.numbers.length); index++) {
+    const difference = (a.numbers[index] ?? 0) - (b.numbers[index] ?? 0)
+    if (difference) return difference
+  }
+  if (a.prerelease === b.prerelease) return 0
+  if (!a.prerelease) return 1
+  if (!b.prerelease) return -1
+  return a.prerelease.localeCompare(b.prerelease)
+}
+
+async function readAppliedVersion(): Promise<string | null> {
+  try {
+    const storage = logseq.Assets.makeSandboxStorage()
+    if (!await storage.hasItem(migrationFile)) return null
+    const saved = await storage.getItem(migrationFile)
+    if (!saved) return null
+    const state = typeof saved === 'string' ? JSON.parse(saved) : saved
+    return typeof state?.version === 'string' ? state.version : null
+  } catch (error) {
+    console.error('Could not read web archive migration state.', error)
+    return null
+  }
+}
+
+async function writeAppliedVersion(version = pluginVersion) {
+  try {
+    await logseq.Assets.makeSandboxStorage().setItem(migrationFile, JSON.stringify({ version }))
+    return true
+  } catch (error) {
+    console.error('Could not write web archive migration state.', error)
+    return false
+  }
+}
+
 async function ensureSchema(assertCurrent: AssertCurrent) {
   let tag = await logseq.Editor.getTag(tagIdent)
   const definitions = [
-    { name: sourceProperty, schema: { type: 'node', cardinality: 'one' as const } },
+    // Both properties are plugin-owned metadata. Keep them out of the default
+    // block property display; Logseq still stores and queries their values.
+    { name: sourceProperty, schema: { type: 'node', cardinality: 'one' as const, hide: true } },
     // Opaque, versioned plugin metadata. Logseq's API-only `string` type keeps
     // this JSON as a scalar instead of node-backed, editable Text (:default).
     { name: highlightProperty, schema: { type: 'string', cardinality: 'one' as const, hide: true } }
   ]
 
+  let created = false
   if (!tag) {
     assertCurrent()
     tag = await logseq.Editor.createTag(tagName, { tagProperties: definitions })
+    created = true
   }
   if (!tag?.uuid) throw new Error('Could not create the web archive annotation tag.')
+  if (verifiedSchemas.has(tag.uuid)) return tag.uuid
 
-  // Also repair the schema if tag creation previously succeeded only in part.
+  // Reconcile existing graphs as well as repairing a partial first setup.
+  // Plugin properties keep their identity when their display schema changes.
   for (const { name, schema } of definitions) {
-    if (!await logseq.Editor.getProperty(name)) {
-      assertCurrent()
-      await logseq.Editor.upsertProperty(name, schema)
-    }
+    assertCurrent()
+    await logseq.Editor.upsertProperty(name, schema)
   }
+  verifiedSchemas.add(tag.uuid)
+  if (created) await writeAppliedVersion()
   return tag.uuid
+}
+
+// Each migration runs once after the graph's recorded plugin version is older
+// than this target. Missing state on a graph that already has the tag is
+// treated as legacy data and migrated once.
+const migrations: Array<{ version: string; run: (assertCurrent: AssertCurrent) => Promise<void> }> = [
+  { version: '0.1.0', run: async assertCurrent => { await ensureSchema(assertCurrent) } }
+]
+
+export async function runPendingMigrations(): Promise<'not-ready' | 'empty' | 'current' | 'migrated' | 'stale'> {
+  const run = ++migrationRun
+  const [tag, builtinTags] = await Promise.all([
+    logseq.Editor.getTag(tagIdent),
+    logseq.DB.datascriptQuery('[:find ?class :where [?class :db/ident :logseq.class/Tag]]')
+  ])
+  if (!builtinTags?.length) return 'not-ready'
+  if (!tag?.uuid) return 'empty'
+
+  const applied = await readAppliedVersion()
+  if (run !== migrationRun) return 'stale'
+  if (applied && compareVersions(pluginVersion, applied) <= 0) {
+    verifiedSchemas.add(tag.uuid)
+    return 'current'
+  }
+
+  const assertCurrent = () => {
+    if (run !== migrationRun) throw new Error('Web archive migration was superseded by another graph.')
+  }
+  try {
+    for (const migration of migrations) {
+      if (compareVersions(migration.version, applied ?? '0.0.0') > 0 &&
+          compareVersions(migration.version, pluginVersion) <= 0) {
+        await migration.run(assertCurrent)
+      }
+    }
+    assertCurrent()
+    verifiedSchemas.add(tag.uuid)
+    await writeAppliedVersion()
+    return 'migrated'
+  } catch (error) {
+    if (run !== migrationRun) return 'stale'
+    throw error
+  }
 }
 
 const serialize = ({ color, underline, position }: Highlight) => JSON.stringify({

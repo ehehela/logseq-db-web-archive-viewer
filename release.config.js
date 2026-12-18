@@ -15,14 +15,14 @@ module.exports = {
         npmPublish: false,
       },
     ],
-    "@semantic-release/git",
     [
       "@semantic-release/exec",
       {
         prepareCmd:
-          "zip -qq -r logseq-db-web-archive-viewer-${nextRelease.version}.zip dist readme.md logo.jpg LICENSE package.json",
+          "pnpm build && zip -qq -r logseq-db-web-archive-viewer-${nextRelease.version}.zip dist readme.md logo.jpg LICENSE package.json",
       },
     ],
+    "@semantic-release/git",
     [
       "@semantic-release/github",
       {

@@ -298,7 +298,10 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
   }
 
   function dismissOutsideSelection(event: React.PointerEvent<HTMLElement>) {
-    if (!(event.target instanceof Element) || !event.target.closest('.archive-selection')) {
+    // The reader can be portaled into a separate window with its own Element constructor.
+    const ElementType = event.currentTarget.ownerDocument.defaultView?.Element
+    const target = event.target
+    if (!ElementType || !(target instanceof ElementType) || !target.closest('.archive-selection')) {
       setSelection(null)
     }
   }

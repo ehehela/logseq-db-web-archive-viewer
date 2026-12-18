@@ -1,76 +1,68 @@
 import '@logseq/libs'
 
 import React from 'react'
-import * as ReactDOM from 'react-dom/client'
+import { createRoot } from 'react-dom/client'
 import App from './App'
-import './style/index.scss'
-import provideStyle from './style/provide.scss?inline'
-
-import { logseq as PL } from '../package.json'
-import { importFile, openMhtmlFile, startSetup } from './utils'
+import { installHostLinks } from './host-links'
+import { watchNativePdf } from './native-pdf'
+import { setupReaderLayout } from './reader-layout'
+import { scrollbarThemeProperties } from './scrollbar-theme'
+import { closeViewer } from './session'
 import { useViewerStore } from './store/viewer'
+import './style/index.css'
 
-// @ts-expect-error
-const css = (t, ...args) => String.raw(t, ...args)
+const themeProperties = [
+  '--ls-primary-background-color', '--ls-secondary-background-color',
+  '--ls-primary-text-color', '--ls-secondary-text-color', '--ls-border-color',
+  '--ls-link-text-color', '--lx-gray-03', ...scrollbarThemeProperties
+]
 
-const pluginId = PL.id
+async function refreshTheme() {
+  try {
+    const colors = await logseq.UI.resolveThemeCssPropsVals(themeProperties)
+    if (colors) useViewerStore.setState({ hostColors: colors })
+  } catch {
+    // The viewer has default colors for hosts without this API.
+  }
+}
 
 function main() {
-  // create portal element in logseq
-  // register macro and block renderer
+  const root = createRoot(document.getElementById('app')!)
+  root.render(<App />)
+  if (import.meta.env.VITE_IS_MOCK) return
 
-  // startup setting
-  // - register macros
-  // - block renderer
+  setupReaderLayout()
 
-  if (!import.meta.env.VITE_IS_MOCK) {
-    const createModel = () => {
-      return {
-        openMhtmlFile
-      }
-    }
-
-    logseq.Editor.registerSlashCommand('import mhtml/html', importFile)
-
-    logseq.App.onMacroRendererSlotted(({ slot, payload }) => {
-      const [type, fileName] = payload.arguments
-      console.log('slot renderer', payload.arguments)
-      if (type !== ':mhtml') return
-
-      return logseq.provideUI({
-        key: fileName,
-        slot,
-        template: `<a data-filename="${fileName}" data-on-click="openMhtmlFile">${fileName}</a>`,
-        reset: true
-      })
-    })
-
-    logseq.provideModel(createModel())
-    logseq.setMainUIInlineStyle({
-      zIndex: 100
-    })
-
-    logseq.provideStyle(provideStyle)
-
-    startSetup()
-  } else {
-    const style = document.createElement('style')
-    style.innerHTML = provideStyle
-    document.head.appendChild(style)
-    useViewerStore.setState({ visible: true })
+  const host = window.parent.document
+  const links = installHostLinks(host)
+  links.refreshGraph()
+  const stopWatchingPdf = watchNativePdf(host, () => {
+    // A native PDF only competes with the reader docked in the main window.
+    if (useViewerStore.getState().presentation !== 'external') closeViewer()
+  })
+  const hooks = [
+    logseq.App.onCurrentGraphChanged(() => {
+      closeViewer()
+      links.refreshGraph()
+    }),
+    logseq.App.onThemeModeChanged(() => { void refreshTheme() }),
+    logseq.App.onThemeChanged(() => { void refreshTheme() })
+  ]
+  const onVisibility = ({ visible }: { visible: boolean }) => {
+    if (!visible) closeViewer(false)
   }
+  logseq.on('ui:visible:changed', onVisibility)
+  void refreshTheme()
 
-  const root = ReactDOM.createRoot(document.getElementById('app')!)
-
-  root.render(
-    <React.StrictMode>
-      <App />
-    </React.StrictMode>
-  )
+  logseq.beforeunload(async () => {
+    stopWatchingPdf()
+    links.dispose()
+    for (const dispose of hooks) if (typeof dispose === 'function') dispose()
+    logseq.off('ui:visible:changed', onVisibility)
+    closeViewer(false)
+    root.unmount()
+  })
 }
 
-if (import.meta.env.VITE_IS_MOCK) {
-  main()
-} else {
-  logseq.ready(main).catch(console.error)
-}
+if (import.meta.env.VITE_IS_MOCK) main()
+else logseq.ready(main).catch(console.error)

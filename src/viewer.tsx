@@ -1,255 +1,332 @@
-import React, {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Marker } from '@notelix/web-marker'
-import { VerticalResizer } from './verticalResizer'
-import { Mark, SerializedRange, useViewerStore } from './store/viewer'
-import { Toolbar } from './components/toolbar'
-import { ColorMap, Editor, EditorContent, HighlightColor } from './editor'
+import { createAnnotation, removeAnnotation, saveAnnotation, type Annotation, type SerializedRange } from './annotations'
+import { ColorMap, Editor, HighlightColor, type EditorContent } from './editor'
+import { Toolbar, zoomLevels } from './components/toolbar'
+import { resizeReader } from './reader-layout'
+import { applyScrollbarTheme } from './scrollbar-theme'
+import { assertOpenArchive, closeViewer, errorMessage } from './session'
+import { useViewerStore, type View } from './store/viewer'
 
-const EDITOR_HEIGHT = 64
+type ReadingSession = Extract<View, { type: 'ready' }>
+type FrameState = { marker: Marker; painted: Map<string, Annotation>; document: Document; dispose: () => void }
+type Selection = { left: number; top: number } & (
+  { annotationId: string } | { draft: Annotation }
+)
 
-const getPos = (pos: DOMRect, iframeRec: DOMRect) => {
-  if (pos.bottom + EDITOR_HEIGHT > iframeRec.bottom)
-    return {
-      left: iframeRec.left + pos.left,
-      top: pos.top - EDITOR_HEIGHT
-    }
+function sameRange(left: Range, right: Range) {
+  return left.startContainer === right.startContainer && left.startOffset === right.startOffset &&
+    left.endContainer === right.endContainer && left.endOffset === right.endOffset
+}
+
+const frameStyle = `
+  html {
+    scrollbar-color: var(--archive-scrollbar-thumb, #11505f) var(--archive-scrollbar-track, #023643);
+  }
+  html::-webkit-scrollbar {
+    background-color: var(--archive-scrollbar-track, #023643);
+    height: 8px;
+    width: var(--archive-scrollbar-width, 6px);
+  }
+  html::-webkit-scrollbar-thumb { background-color: var(--archive-scrollbar-thumb, #11505f); }
+  html::-webkit-scrollbar-thumb:active { background-color: var(--archive-scrollbar-active, hsla(0, 0%, 100%, .2)); }
+  html::-webkit-scrollbar-corner { background: transparent; }
+  html[data-archive-theme="light"] { background-color: white; }
+  html[data-archive-theme="warm"], html[data-archive-theme="warm"] body {
+    background-color: #f6efdf !important;
+  }
+  html[data-archive-theme="dark"] {
+    background-color: #dedbda;
+    filter: invert(1) hue-rotate(180deg);
+  }
+  html[data-archive-theme="dark"] img, html[data-archive-theme="dark"] video,
+  html[data-archive-theme="dark"] svg, html[data-archive-theme="dark"] canvas {
+    filter: invert(1) hue-rotate(180deg);
+  }
+  [data-archive-target] { outline: 2px solid #ed8950; outline-offset: 2px; }
+`
+
+function selectionPosition(bounds: DOMRect, iframe: HTMLIFrameElement) {
+  const frame = iframe.getBoundingClientRect()
+  const viewport = iframe.ownerDocument.defaultView ?? window
+  const width = Math.min(284, viewport.innerWidth - 16)
   return {
-    left: iframeRec.left + pos.left,
-    top: iframeRec.top + pos.top + pos.height
+    left: Math.max(8, Math.min(frame.left + bounds.left, viewport.innerWidth - width - 8)),
+    top: frame.top + bounds.bottom + 54 > viewport.innerHeight
+      ? Math.max(8, frame.top + bounds.top - 47)
+      : frame.top + bounds.bottom + 7
   }
 }
 
-export function Viewer() {
-  const iframeRef = useRef<HTMLIFrameElement>(null)
+export function Viewer({ session, presentation = 'docked', onToggleWindow, onClose = closeViewer }: {
+  session: ReadingSession
+  presentation?: 'docked' | 'external'
+  onToggleWindow?: () => void
+  onClose?: () => void
+}) {
+  const iframe = useRef<HTMLIFrameElement>(null)
+  const frame = useRef<FrameState | null>(null)
+  const writing = useRef(false)
+  const highlightMode = useRef(false)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  const [enabled, setEnabled] = useState(false)
+  const [loaded, bumpLoaded] = useState(0)
+  const [zoomIndex, setZoom] = useState(2)
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const annotations = useViewerStore(state => state.annotations)
+  const theme = useViewerStore(state => state.theme)
+  const hostColors = useViewerStore(state => state.hostColors)
+  const active = selection && 'annotationId' in selection
+    ? annotations.find(annotation => annotation.id === selection.annotationId)
+    : undefined
 
-  const [isVerticalChange, setIsVerticalChange] = useState(false)
+  useEffect(() => () => frame.current?.dispose(), [])
 
-  const [editorVisible, setEditorVisible] = useState(false)
-  const [editorPos, setEditorPos] = useState({ left: 0, top: 0 })
-  const [selected, setSelected] = useState('')
-  const [curPosition, setCurPosition] = useState<SerializedRange>()
+  useEffect(() => {
+    if (import.meta.env.VITE_IS_MOCK) return
+    const host = window.parent.document
+    const dismiss = () => setSelection(null)
+    host.addEventListener('pointerdown', dismiss, true)
+    return () => host.removeEventListener('pointerdown', dismiss, true)
+  }, [])
 
-  const mark = useViewerStore((state) =>
-    state.marks.find((item) => item.id === selected)
-  )
-
-  const editorStyle = useMemo(() => {
-    return {
-      display: editorVisible ? 'block' : 'none',
-      left: `${editorPos.left}px`,
-      top: `${editorPos.top}px`
-    }
-  }, [editorPos, editorVisible])
-
-  const markerRef = useRef<Marker>()
-
-  const iframeUrl = useViewerStore((state) => {
-    const parser = state.parser
-    return parser?.getUrl()
-  })
-
-  const createParser = useViewerStore((state) => state.createParser)
-
-  const mhtml = useDeferredValue(useViewerStore((state) => state.content))
-
-  const setEditorPosition = useCallback((range: Range) => {
-    if (!iframeRef.current) return
-    if (!range.toString()) {
-      setEditorVisible(false)
+  const onLoad = useCallback(() => {
+    frame.current?.dispose()
+    frame.current = null
+    const element = iframe.current
+    if (!element) return
+    let contentDocument: Document | null | undefined
+    try {
+      contentDocument = element.contentDocument
+    } catch {
       return
     }
-    const iframeRect = iframeRef.current.getBoundingClientRect()
-    const pos = range.getBoundingClientRect()
+    if (!contentDocument?.body) return
+    const doc = contentDocument
 
-    setEditorPos(getPos(pos, iframeRect))
-    setEditorVisible(true)
-    setCurPosition(markerRef.current.serializeRange(range))
+    const style = doc.createElement('style')
+    style.textContent = frameStyle
+    doc.head.append(style)
+    const painted = new Map<string, Annotation>()
+    let draftRange: Range | null = null
+
+    const marker = new Marker({
+      rootElement: doc.body,
+      eventHandler: {
+        onHighlightClick(_context, highlight: HTMLElement) {
+          // Saved highlights stay editable without enabling creation mode.
+          // A drag that selects highlighted text is for copying, not editing.
+          const browserSelection = doc.getSelection()
+          if (browserSelection && !browserSelection.isCollapsed) return
+          draftRange = null
+          const annotationId = highlight.getAttribute('highlight-id')
+          if (annotationId && painted.has(annotationId)) {
+            setSelection({ annotationId, ...selectionPosition(highlight.getBoundingClientRect(), element) })
+          }
+        }
+      },
+      highlightPainter: {
+        paintHighlight(context, highlight: HTMLElement) {
+          const annotation = painted.get(context.serializedRange.uid)
+          if (!annotation) return
+          const color = ColorMap[annotation.color]
+          if (annotation.underline) {
+            highlight.style.textDecoration = `underline 2px ${color}`
+          } else {
+            highlight.style.backgroundColor = color
+            highlight.style.color = '#18191b'
+          }
+        }
+      }
+    })
+    marker.addEventListeners()
+
+    const selectText = () => {
+      if (writing.current || !highlightMode.current) return
+      const browserSelection = element.contentWindow?.getSelection()
+      if (!browserSelection?.rangeCount || browserSelection.isCollapsed) return
+      const range = browserSelection.getRangeAt(0)
+      if (!range.toString().trim()) return
+      const position: SerializedRange = marker.serializeRange(range)
+      const id = crypto.randomUUID()
+      draftRange = range.cloneRange()
+      setNotice('')
+      setSelection({
+        draft: { id, color: HighlightColor.Yellow, underline: false, position: { ...position, uid: id } },
+        ...selectionPosition(range.getBoundingClientRect(), element)
+      })
+    }
+    const dismissOnPointerDown = () => {
+      draftRange = null
+      setSelection(null)
+    }
+    const onSelectionChange = () => {
+      const browserSelection = element.contentWindow?.getSelection()
+      const selectedRange = browserSelection?.rangeCount && !browserSelection.isCollapsed
+        ? browserSelection.getRangeAt(0) : null
+      if (draftRange) {
+        if (selectedRange && sameRange(selectedRange, draftRange)) return
+        draftRange = null
+        setSelection(current => current && 'draft' in current ? null : current)
+      } else if (selectedRange) {
+        // Keyboard selection changes also dismiss an open saved-highlight editor.
+        setSelection(current => current && 'annotationId' in current ? null : current)
+      }
+    }
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current()
+    }
+    // Same-document anchors stay usable. Other links cannot replace the archive frame.
+    const keepDocument = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.('a[href]')
+      const href = link?.getAttribute('href')
+      if (href && !href.startsWith('#')) event.preventDefault()
+    }
+    doc.addEventListener('mouseup', selectText)
+    doc.addEventListener('pointerdown', dismissOnPointerDown, true)
+    doc.addEventListener('selectionchange', onSelectionChange)
+    doc.addEventListener('keydown', cancelOnEscape)
+    doc.addEventListener('click', keepDocument, true)
+    frame.current = {
+      marker, painted, document: doc,
+      dispose() {
+        marker.removeEventListeners()
+        doc.removeEventListener('mouseup', selectText)
+        doc.removeEventListener('pointerdown', dismissOnPointerDown, true)
+        doc.removeEventListener('selectionchange', onSelectionChange)
+        doc.removeEventListener('keydown', cancelOnEscape)
+        doc.removeEventListener('click', keepDocument, true)
+      }
+    }
+    bumpLoaded(value => value + 1)
   }, [])
 
   useEffect(() => {
-    const createProcess = createParser()
-
-    return () => {
-      createProcess.then((parser) => {
-        if (!parser) return
-
-        parser.destroy()
-      })
-    }
-  }, [createParser, mhtml])
+    const doc = frame.current?.document
+    if (!doc) return
+    doc.documentElement.dataset.archiveTheme = theme
+    doc.documentElement.style.setProperty('zoom', String(zoomLevels[zoomIndex] / 100))
+    applyScrollbarTheme(doc, hostColors)
+  }, [loaded, theme, zoomIndex, hostColors])
 
   useEffect(() => {
-    let removeCallback: undefined | (() => void)
-    if (iframeUrl && iframeRef.current) {
-      iframeRef.current.onload = () => {
-        // eslint-disable-next-line @typescript-eslint/no-non-null-asserted-optional-chain
-        const contentWindow = iframeRef.current?.contentWindow!
-
-        markerRef.current = new Marker({
-          rootElement: contentWindow.document.body,
-          eventHandler: {
-            onHighlightClick(context, element: HTMLElement) {
-              if (!useViewerStore.getState().isHighlightActive()) return
-              const iframeRect = iframeRef.current?.getBoundingClientRect()
-              if (!iframeRect) return
-
-              const pos = element.getBoundingClientRect()
-              const id = element.getAttribute('highlight-id')
-              if (!id) return
-
-              setEditorPos(getPos(pos, iframeRect))
-              setEditorVisible(true)
-              setSelected(id)
-            }
-          },
-          highlightPainter: {
-            paintHighlight: (context, element: HTMLElement) => {
-              console.log('paintHL', context, element)
-              const getMark = useViewerStore.getState().getMark
-              const mark = getMark(context.serializedRange.uid)
-              if (!mark) return
-
-              const color = ColorMap[mark.color]
-              if (mark.underline) {
-                element.style.textDecoration = 'underline'
-                element.style.textDecorationColor = color
-                element.style.textDecorationThickness = '2px'
-                element.style.backgroundColor = 'initial'
-              } else {
-                element.style.textDecoration = 'initial'
-                element.style.backgroundColor = color
-              }
-            }
-          }
-        })
-
-        markerRef.current.addEventListeners()
-
-        const mousemove = (e: MouseEvent) => {
-          // const { pageX, pageY } = e;
-          // contentWindow.pointerPos = { x: pageX, y: pageY };
-        }
-
-        const mouseup = (e: MouseEvent) => {
-          if (!useViewerStore.getState().isHighlightActive()) return
-          setSelected('')
-          const selection = contentWindow.getSelection()
-          if (!selection) return
-          const range = selection.getRangeAt(0)
-          setEditorPosition(range)
-        }
-
-        contentWindow.addEventListener('mouseup', mouseup)
-        contentWindow.addEventListener('pointermove', mousemove)
-
-        removeCallback = () => {
-          markerRef.current.removeEventListeners()
-          contentWindow?.removeEventListener('mouseup', mouseup)
-          contentWindow?.removeEventListener('pointermove', mousemove)
-        }
-
-        // add marks to iframe
-        useViewerStore
-          .getState()
-          .marks.forEach((item) => markerRef.current.paint(item.position))
-      }
-
-      return () => {
-        removeCallback?.()
+    const reader = frame.current
+    if (!reader) return
+    for (const [id, old] of reader.painted) {
+      if (annotations.includes(old)) continue
+      reader.marker.unpaint(old.position)
+      reader.painted.delete(id)
+    }
+    for (const note of annotations) {
+      if (reader.painted.has(note.id)) continue
+      reader.painted.set(note.id, note)
+      try {
+        reader.marker.paint(note.position)
+      } catch {
+        reader.painted.delete(note.id)
+        setNotice('A saved highlight could not be located in this archive.')
       }
     }
-  }, [iframeUrl, setEditorPosition])
-
-  const handleEditorChange = useCallback(
-    async (content: EditorContent) => {
-      if (!mark) {
-        const pageName = useViewerStore.getState().pageName
-        if (!curPosition || !pageName) return
-        // create new mark
-        const mark: Mark = {
-          id: '',
-          color: content.color ?? HighlightColor.Yellow,
-          underline: content.underline ?? false,
-          comment: content.comment ?? '',
-          position: curPosition
-        }
-
-        // create logseq block
-        const id = await useViewerStore.getState().addMark(mark)
-        setSelected(id)
-        Marker.clearSelection(markerRef.current.window)
-        markerRef.current.paint(curPosition)
-      } else if (content.color === HighlightColor.None) {
-        await useViewerStore.getState().removeMark(mark.id)
-        setSelected('')
-        setEditorVisible(false)
-        markerRef.current.unpaint(mark.position)
-      } else {
-        useViewerStore.getState().updateMark(mark.id, content)
-        if (!content.comment) {
-          markerRef.current.unpaint(mark.position)
-          const newMark = useViewerStore.getState().getMark(mark.id)
-          newMark && markerRef.current.paint(newMark.position)
-        }
-      }
-    },
-    [curPosition, mark]
-  )
-
-  const handleVerticalSizeChange = useViewerStore(
-    (state) => state.setViewerWidth
-  )
-
-  const handleVerticalSizeStart = useCallback(
-    () => setIsVerticalChange(true),
-    []
-  )
-  const handleVerticalSizeEnd = useCallback(
-    () => setIsVerticalChange(false),
-    []
-  )
-
-  const persistConfig = useViewerStore((state) => state.persistConfig)
-  const deferredMarks = useDeferredValue(useViewerStore((state) => state.marks))
+  }, [annotations, loaded])
 
   useEffect(() => {
-    persistConfig()
-  }, [persistConfig, deferredMarks])
+    const reader = frame.current
+    if (!reader || !session.target) return
+    // The target is a validated DB block UUID.
+    const element = reader.document.querySelector(`[highlight-id="${session.target}"]`)
+    if (element) {
+      element.setAttribute('data-archive-target', '')
+      element.scrollIntoView({ block: 'center' })
+    } else {
+      setNotice('The original passage could not be located in this archive.')
+    }
+  }, [loaded, session.target])
 
-  return (
-    <main
-      id="mhtml-layout"
-      className="mhtml-plugin__viewer"
-      style={{ width: 'var(--mhtml-view-container-width, 50vw)' }}
-    >
-      <iframe
-        ref={iframeRef}
-        src={iframeUrl}
-        style={{ pointerEvents: isVerticalChange ? 'none' : 'auto' }}
-      />
-      <VerticalResizer
-        onChange={handleVerticalSizeChange}
-        onStart={handleVerticalSizeStart}
-        onEnd={handleVerticalSizeEnd}
-      />
-      <div className="mhtml-plugin__toolbar-wrap">
-        <Toolbar />
-      </div>
-      <div style={editorStyle} className="mhtml-plugin__editor-wrap">
-        <Editor
-          color={mark?.color}
-          underline={mark?.underline}
-          comment={mark?.comment}
-          onChange={handleEditorChange}
-        />
-      </div>
-    </main>
-  )
+  async function changeHighlight(change: EditorContent) {
+    if (writing.current || !selection) return
+    const draft = 'draft' in selection ? selection.draft : undefined
+    const current = active ?? draft
+    if (!current) return
+
+    writing.current = true
+    setSaving(true)
+    setNotice('')
+    const assertCurrent = () => assertOpenArchive(session)
+    try {
+      const next = { ...current, ...change }
+      if (draft) await createAnnotation(session.archive, next, assertCurrent)
+      else if (change.color === HighlightColor.None) await removeAnnotation(current, assertCurrent)
+      else await saveAnnotation(next, assertCurrent)
+
+      assertCurrent()
+      const previous = useViewerStore.getState().annotations
+      const updated = previous.filter(annotation => annotation.id !== next.id)
+      if (change.color !== HighlightColor.None) updated.push(next)
+      useViewerStore.setState({ annotations: updated })
+      iframe.current?.contentWindow?.getSelection()?.removeAllRanges()
+      // A new draft closes once its text selection is consumed. Existing
+      // highlights keep their editor open until the user dismisses it.
+      if (draft || change.color === HighlightColor.None) setSelection(null)
+      else setSelection({ annotationId: next.id, left: selection.left, top: selection.top })
+    } catch (error) {
+      if (useViewerStore.getState().view === session) setNotice(errorMessage(error))
+    } finally {
+      writing.current = false
+      if (useViewerStore.getState().view === session) setSaving(false)
+    }
+  }
+
+  function toggleHighlights() {
+    highlightMode.current = !highlightMode.current
+    setEnabled(highlightMode.current)
+    setSelection(null)
+  }
+
+  function openAsset() {
+    const uuid = session.archive.uuid
+    // Match Logseq's PDF annotations button: change the page behind the docked reader.
+    logseq.App.pushState('page', { name: uuid })
+  }
+
+  function resize(event: React.PointerEvent<HTMLDivElement>) {
+    if (import.meta.env.VITE_IS_MOCK) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function dismissOutsideSelection(event: React.PointerEvent<HTMLElement>) {
+    if (!(event.target instanceof Element) || !event.target.closest('.archive-selection')) {
+      setSelection(null)
+    }
+  }
+
+  return <section className="archive-view" data-reading-theme={theme} data-window-mode={presentation}
+    aria-label={session.archive.title}
+    onPointerDown={dismissOutsideSelection}>
+    <iframe ref={iframe} src={session.parser.getUrl()} onLoad={onLoad}
+      sandbox="allow-same-origin" referrerPolicy="no-referrer" title={session.archive.title} />
+    <Toolbar zoomIndex={zoomIndex} onZoom={index => { setZoom(index); setSelection(null) }}
+      highlightMode={enabled} onHighlightMode={toggleHighlights} onClose={onClose}
+      windowMode={presentation} onToggleWindow={onToggleWindow}
+      onOpenAsset={session.archive.uuid ? openAsset : undefined} />
+    <div className="archive-resize-handle" onPointerDown={resize} onPointerMove={event => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        resizeReader(event.clientX + 2)
+        setSelection(null)
+      }
+    }} onPointerUp={event => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeReader(event.clientX + 2, true)
+    }} />
+    {selection && <div className="archive-selection" style={{ left: selection.left, top: selection.top }}>
+      <Editor color={active?.color} underline={active?.underline} saved={Boolean(active)}
+        busy={saving} onChange={change => void changeHighlight(change)} />
+    </div>}
+    {notice && <div className="archive-notice" role="status">
+      {notice}
+      <button type="button" aria-label="Dismiss message" onClick={() => setNotice('')}>×</button>
+    </div>}
+  </section>
 }

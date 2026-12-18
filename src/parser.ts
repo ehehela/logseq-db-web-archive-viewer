@@ -1,57 +1,44 @@
-import MhtmlParser from '@monsterlee/fast-mhtml'
-
 export interface Parser {
-  parser: unknown;
-  destroy: () => void;
-  getUrl: () => string;
+  destroy: () => void
+  getUrl: () => string
 }
 
-export function createMhtmlParser(mhtml: string | ArrayBuffer) {
-  const mhtmlParser = new MhtmlParser({
-    rewriteFn(url: string, part: any) {
-      const blob = new Blob([part.body], { type: part.type })
-      ;(part as any)._blob = blob
-      return URL.createObjectURL(blob)
+export async function createMhtmlParser(content: ArrayBuffer): Promise<Parser> {
+  const { default: MhtmlParser } = await import('@monsterlee/fast-mhtml')
+  const urls = new Set<string>()
+  const contentTypes = new WeakMap<object, string>()
+  const release = () => urls.forEach(url => URL.revokeObjectURL(url))
+  const parser = new MhtmlParser({
+    rewriteFn(_url, part) {
+      const body = typeof part.body === 'string' ? part.body : Uint8Array.from(part.body)
+      const url = URL.createObjectURL(new Blob([body], { type: contentTypes.get(part) ?? part.type }))
+      urls.add(url)
+      return url
     }
-  })
-
-  return new Promise<Parser>((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        mhtmlParser.parse(mhtml as any)
-        mhtmlParser.rewrite()
-      } catch (e) {
-        reject(e)
-        return
-      }
-
-      const parser: Parser = {
-        parser: mhtmlParser,
-        destroy: () => {
-          for (const part of mhtmlParser.parts) {
-            part.rewriteLocation && URL.revokeObjectURL(part.rewriteLocation)
-          }
-        },
-        getUrl: () => {
-          return mhtmlParser && mhtmlParser.parts && mhtmlParser.parts[0].rewriteLocation
-        }
-      }
-
-      resolve(parser)
-    })
-  })
-}
-
-export function createHtmlParser(html: string | ArrayBuffer) {
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-
-  const parser: Parser = {
-    parser: null,
-    destroy: () => {
-      URL.revokeObjectURL(url)
-    },
-    getUrl: () => url
+  }) as InstanceType<typeof MhtmlParser> & {
+    parts: { type?: string; id?: string; location?: string; rewriteLocation?: string }[]
   }
 
-  return Promise.resolve(parser)
+  try {
+    parser.parse(new Uint8Array(content))
+    for (const part of parser.parts) {
+      // The parser chooses the link rewriter by exact MIME type.
+      const type = part.type ?? 'application/octet-stream'
+      contentTypes.set(part, type)
+      part.type = type.split(';', 1)[0].trim().toLowerCase()
+      if (!part.location && part.id) part.location = `cid:${part.id}`
+    }
+    parser.rewrite()
+    const url = parser.parts.find(part => part.type === 'text/html')?.rewriteLocation
+    if (!url) throw new Error('This MHTML file has no HTML document.')
+    return { getUrl: () => url, destroy: release }
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
+export function createHtmlParser(content: ArrayBuffer): Parser {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/html' }))
+  return { getUrl: () => url, destroy: () => URL.revokeObjectURL(url) }
 }

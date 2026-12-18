@@ -4,6 +4,7 @@ import { createAnnotation, removeAnnotation, saveAnnotation, type Annotation, ty
 import { ColorMap, Editor, HighlightColor, type EditorContent } from './editor'
 import { Toolbar, zoomLevels } from './components/toolbar'
 import { resizeReader } from './reader-layout'
+import { restoreReadingPosition, type ReadingMetrics, type ReadingSnapshot } from './reading-state'
 import { applyScrollbarTheme } from './scrollbar-theme'
 import { assertOpenArchive, closeViewer, errorMessage } from './session'
 import { useViewerStore, type View } from './store/viewer'
@@ -58,21 +59,46 @@ function selectionPosition(bounds: DOMRect, iframe: HTMLIFrameElement) {
   }
 }
 
-export function Viewer({ session, presentation = 'docked', onToggleWindow, onClose = closeViewer }: {
+function readReadingMetrics(iframe: HTMLIFrameElement, document: Document, view: Window): ReadingMetrics {
+  const root = document.documentElement
+  return {
+    viewportWidth: iframe.clientWidth,
+    scrollLeft: view.scrollX,
+    scrollTop: view.scrollY,
+    scrollWidth: root.scrollWidth,
+    scrollHeight: root.scrollHeight,
+    clientWidth: root.clientWidth,
+    clientHeight: root.clientHeight
+  }
+}
+
+export function Viewer({ session, presentation = 'docked', savedReadingState = null,
+  onReadingStateChange, onToggleWindow, onClose = closeViewer }: {
   session: ReadingSession
   presentation?: 'docked' | 'external'
+  savedReadingState?: ReadingSnapshot | null
+  onReadingStateChange?: (state: ReadingSnapshot) => void
   onToggleWindow?: () => void
   onClose?: () => void
 }) {
+  const initialReadingState = useRef(savedReadingState).current
+  const initialZoom = initialReadingState && Number.isInteger(initialReadingState.zoomIndex) &&
+    initialReadingState.zoomIndex >= 0 && initialReadingState.zoomIndex < zoomLevels.length
+    ? initialReadingState.zoomIndex : 2
   const iframe = useRef<HTMLIFrameElement>(null)
   const frame = useRef<FrameState | null>(null)
   const writing = useRef(false)
   const highlightMode = useRef(false)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const onReadingStateChangeRef = useRef(onReadingStateChange)
+  onReadingStateChangeRef.current = onReadingStateChange
   const [enabled, setEnabled] = useState(false)
   const [loaded, bumpLoaded] = useState(0)
-  const [zoomIndex, setZoom] = useState(2)
+  const [zoomIndex, setZoom] = useState(initialZoom)
+  const zoomIndexRef = useRef(zoomIndex)
+  zoomIndexRef.current = zoomIndex
+  const captureEnabled = useRef(false)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
@@ -82,6 +108,16 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
   const active = selection && 'annotationId' in selection
     ? annotations.find(annotation => annotation.id === selection.annotationId)
     : undefined
+
+  const captureReadingState = useCallback((force = false) => {
+    if (!force && !captureEnabled.current) return
+    const element = iframe.current
+    const view = element?.contentWindow
+    const doc = frame.current?.document
+    const notify = onReadingStateChangeRef.current
+    if (!element || !view || !doc || !notify) return
+    notify({ ...readReadingMetrics(element, doc, view), zoomIndex: zoomIndexRef.current })
+  }, [])
 
   useEffect(() => () => frame.current?.dispose(), [])
 
@@ -94,6 +130,7 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
   }, [])
 
   const onLoad = useCallback(() => {
+    captureEnabled.current = false
     frame.current?.dispose()
     frame.current = null
     const element = iframe.current
@@ -202,7 +239,7 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
       }
     }
     bumpLoaded(value => value + 1)
-  }, [])
+  }, [captureReadingState])
 
   useEffect(() => {
     const doc = frame.current?.document
@@ -234,7 +271,7 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
 
   useEffect(() => {
     const reader = frame.current
-    if (!reader || !session.target) return
+    if (!reader || !session.target || initialReadingState) return
     // The target is a validated DB block UUID.
     const element = reader.document.querySelector(`[highlight-id="${session.target}"]`)
     if (element) {
@@ -243,7 +280,47 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
     } else {
       setNotice('The original passage could not be located in this archive.')
     }
-  }, [loaded, session.target])
+  }, [initialReadingState, loaded, session.target])
+
+  useEffect(() => {
+    if (!loaded) return
+    const element = iframe.current
+    const view = element?.contentWindow
+    const doc = frame.current?.document
+    if (!element || !view || !doc) return
+
+    let cancelled = false
+    let restoreTimer = 0
+    captureEnabled.current = false
+    const onViewportChange = () => captureReadingState()
+    view.addEventListener('scroll', onViewportChange, { passive: true })
+    view.addEventListener('resize', onViewportChange)
+
+    restoreTimer = window.setTimeout(() => {
+      if (cancelled) return
+      if (initialReadingState) {
+        const current = readReadingMetrics(element, doc, view)
+        const position = restoreReadingPosition(initialReadingState, current)
+        view.scrollTo({ left: position.left, top: position.top, behavior: 'instant' })
+      }
+      captureEnabled.current = true
+      captureReadingState()
+    }, 0)
+
+    return () => {
+      cancelled = true
+      captureEnabled.current = false
+      window.clearTimeout(restoreTimer)
+      view.removeEventListener('scroll', onViewportChange)
+      view.removeEventListener('resize', onViewportChange)
+    }
+  }, [captureReadingState, initialReadingState, loaded])
+
+  useEffect(() => {
+    if (!loaded || !captureEnabled.current) return
+    const timer = window.setTimeout(captureReadingState, 0)
+    return () => window.clearTimeout(timer)
+  }, [captureReadingState, loaded, zoomIndex])
 
   async function changeHighlight(change: EditorContent) {
     if (writing.current || !selection) return
@@ -285,6 +362,12 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
     setSelection(null)
   }
 
+  function changeZoom(index: number) {
+    zoomIndexRef.current = index
+    setZoom(index)
+    setSelection(null)
+  }
+
   function openAsset() {
     const uuid = session.archive.uuid
     // Match Logseq's PDF annotations button: change the page behind the docked reader.
@@ -311,9 +394,10 @@ export function Viewer({ session, presentation = 'docked', onToggleWindow, onClo
     onPointerDown={dismissOutsideSelection}>
     <iframe ref={iframe} src={session.parser.getUrl()} onLoad={onLoad}
       sandbox="allow-same-origin" referrerPolicy="no-referrer" title={session.archive.title} />
-    <Toolbar zoomIndex={zoomIndex} onZoom={index => { setZoom(index); setSelection(null) }}
+    <Toolbar zoomIndex={zoomIndex} onZoom={changeZoom}
       highlightMode={enabled} onHighlightMode={toggleHighlights} onClose={onClose}
-      windowMode={presentation} onToggleWindow={onToggleWindow}
+      windowMode={presentation}
+      onToggleWindow={onToggleWindow && (() => { captureReadingState(true); onToggleWindow() })}
       onOpenAsset={session.archive.uuid ? openAsset : undefined} />
     <div className="archive-resize-handle" onPointerDown={resize} onPointerMove={event => {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {

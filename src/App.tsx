@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { openExternalWindow } from './external-window'
 import { closeNativePdf } from './native-pdf'
 import { setReaderDockOpen } from './reader-layout'
+import type { ReadingSnapshot } from './reading-state'
 import { Viewer } from './viewer'
 import { closeViewer, previewLocalFile } from './session'
 import { useViewerStore } from './store/viewer'
@@ -11,6 +12,11 @@ interface PopupEntry {
   window: Window
   restoreOnClose: boolean
   onBeforeUnload: () => void
+}
+
+interface StoredReadingState {
+  archiveUrl: string
+  snapshot: ReadingSnapshot
 }
 
 function archiveWindowTitle(archive: { title: string; format: string }) {
@@ -24,7 +30,12 @@ export default function App() {
   const presentation = useViewerStore(state => state.presentation)
   const [externalWindow, setExternalWindow] = useState<Window | null>(null)
   const popupRef = useRef<PopupEntry | null>(null)
+  const readingStateRef = useRef<StoredReadingState | null>(null)
   const mock = import.meta.env.VITE_IS_MOCK
+
+  useEffect(() => {
+    if (view.type === 'closed') readingStateRef.current = null
+  }, [view.type])
 
   useEffect(() => {
     if (presentation === 'external' || !popupRef.current) return
@@ -95,6 +106,13 @@ export default function App() {
 
   if (view.type === 'closed' && !mock) return null
 
+  const archiveUrl = view.type === 'ready' ? view.parser.getUrl() : null
+  const savedReadingState = archiveUrl && readingStateRef.current?.archiveUrl === archiveUrl
+    ? readingStateRef.current.snapshot : null
+  const recordReadingState = (snapshot: ReadingSnapshot) => {
+    if (!archiveUrl) return
+    readingStateRef.current = { archiveUrl, snapshot }
+  }
   const external = externalWindow !== null && presentation === 'external'
   const content = (
     <main
@@ -119,8 +137,10 @@ export default function App() {
       )}
       {view.type === 'ready' ? (
         external ? <Viewer key={view.parser.getUrl()} session={view} presentation="external"
+          savedReadingState={savedReadingState} onReadingStateChange={recordReadingState}
           onToggleWindow={restoreReader} onClose={closeExternalReader} />
           : <Viewer key={view.parser.getUrl()} session={view} presentation="docked"
+            savedReadingState={savedReadingState} onReadingStateChange={recordReadingState}
             onToggleWindow={mock ? undefined : detachReader} />
       ) : view.type !== 'closed' && (
         <section className="archive-status" aria-label="Archive status">

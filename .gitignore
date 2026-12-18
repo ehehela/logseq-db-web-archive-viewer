@@ -1,4 +1,5 @@
 node_modules
+.test-env
 .DS_Store
 dist
 dist-ssr

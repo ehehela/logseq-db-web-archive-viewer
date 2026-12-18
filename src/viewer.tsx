@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Marker } from '@notelix/web-marker'
 import { createAnnotation, removeAnnotation, saveAnnotation, type Annotation, type SerializedRange } from './annotations'
 import { ColorMap, Editor, HighlightColor, type EditorContent } from './editor'
+import { FindBar } from './components/find-bar'
 import { Toolbar, zoomLevels } from './components/toolbar'
+import {
+  applyFindHighlights, clearFindHighlights, createSearchIndex, findInSearchIndex, scrollToFindRange, type SearchIndex
+} from './find'
 import { resizeReader } from './reader-layout'
 import { restoreReadingPosition, type ReadingMetrics, type ReadingSnapshot } from './reading-state'
 import { applyScrollbarTheme } from './scrollbar-theme'
@@ -45,6 +49,8 @@ const frameStyle = `
     filter: invert(1) hue-rotate(180deg);
   }
   [data-archive-target] { outline: 2px solid #ed8950; outline-offset: 2px; }
+  ::highlight(archive-find-match) { background-color: rgba(255, 210, 64, 0.42); }
+  ::highlight(archive-find-current) { background-color: #f59e0b; color: #18191b; }
 `
 
 function selectionPosition(bounds: DOMRect, iframe: HTMLIFrameElement) {
@@ -99,6 +105,20 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
   const zoomIndexRef = useRef(zoomIndex)
   zoomIndexRef.current = zoomIndex
   const captureEnabled = useRef(false)
+  const findInput = useRef<HTMLInputElement>(null)
+  const findRanges = useRef<Range[]>([])
+  const findIndex = useRef<{ document: Document; annotations: Annotation[]; caseSensitive: boolean; index: SearchIndex } | null>(null)
+  const findActiveRef = useRef(-1)
+  const findQueryKeyRef = useRef('')
+  const findOpenRef = useRef(false)
+  const openFindRef = useRef<() => void>(() => {})
+  const handleFindEscapeRef = useRef<() => void>(() => {})
+  const handleFindShortcutRef = useRef<(event: KeyboardEvent) => boolean>(() => false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false)
+  const [findTotal, setFindTotal] = useState(0)
+  const [findActiveIndex, setFindActiveIndex] = useState(-1)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
@@ -127,6 +147,14 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
     const dismiss = () => setSelection(null)
     host.addEventListener('pointerdown', dismiss, true)
     return () => host.removeEventListener('pointerdown', dismiss, true)
+  }, [])
+
+  useEffect(() => {
+    const ownerDocument = iframe.current?.ownerDocument
+    if (!ownerDocument) return
+    const onKeyDown = (event: KeyboardEvent) => { handleFindShortcutRef.current(event) }
+    ownerDocument.addEventListener('keydown', onKeyDown, true)
+    return () => ownerDocument.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
   const onLoad = useCallback(() => {
@@ -213,8 +241,13 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
         setSelection(current => current && 'annotationId' in current ? null : current)
       }
     }
-    const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRef.current()
+    const onFrameKeyDown = (event: KeyboardEvent) => {
+      if (handleFindShortcutRef.current(event)) return
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (findOpenRef.current) handleFindEscapeRef.current()
+      else closeRef.current()
     }
     // Same-document anchors stay usable. Other links cannot replace the archive frame.
     const keepDocument = (event: MouseEvent) => {
@@ -225,7 +258,7 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
     doc.addEventListener('mouseup', selectText)
     doc.addEventListener('pointerdown', dismissOnPointerDown, true)
     doc.addEventListener('selectionchange', onSelectionChange)
-    doc.addEventListener('keydown', cancelOnEscape)
+    doc.addEventListener('keydown', onFrameKeyDown)
     doc.addEventListener('click', keepDocument, true)
     frame.current = {
       marker, painted, document: doc,
@@ -234,7 +267,7 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
         doc.removeEventListener('mouseup', selectText)
         doc.removeEventListener('pointerdown', dismissOnPointerDown, true)
         doc.removeEventListener('selectionchange', onSelectionChange)
-        doc.removeEventListener('keydown', cancelOnEscape)
+        doc.removeEventListener('keydown', onFrameKeyDown)
         doc.removeEventListener('click', keepDocument, true)
       }
     }
@@ -268,6 +301,51 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
       }
     }
   }, [annotations, loaded])
+
+  useEffect(() => {
+    const view = iframe.current?.contentWindow
+    const document = frame.current?.document
+    if (!loaded || !findOpen || !view || !document) {
+      findRanges.current = []
+      if (!findOpen) findIndex.current = null
+      findActiveRef.current = -1
+      findQueryKeyRef.current = ''
+      clearFindHighlights(view)
+      setFindTotal(0)
+      setFindActiveIndex(-1)
+      return
+    }
+
+    let cached = findIndex.current
+    if (!cached || cached.document !== document || cached.annotations !== annotations ||
+      cached.caseSensitive !== findCaseSensitive) {
+      cached = {
+        document, annotations, caseSensitive: findCaseSensitive,
+        index: createSearchIndex(document, findCaseSensitive)
+      }
+      findIndex.current = cached
+    }
+    const ranges = findInSearchIndex(cached.index, findQuery, findCaseSensitive)
+    findRanges.current = ranges
+    setFindTotal(ranges.length)
+    const queryKey = `${findCaseSensitive ? 'case' : 'ignore'}:${findQuery}`
+    const sameQuery = findQueryKeyRef.current === queryKey
+    findQueryKeyRef.current = queryKey
+    if (!ranges.length) {
+      findActiveRef.current = -1
+      setFindActiveIndex(-1)
+      clearFindHighlights(view)
+      return () => clearFindHighlights(view)
+    }
+
+    const active = sameQuery && findActiveRef.current >= 0
+      ? Math.min(findActiveRef.current, ranges.length - 1) : 0
+    findActiveRef.current = active
+    setFindActiveIndex(active)
+    applyFindHighlights(view, ranges, active)
+    scrollToFindRange(ranges[active])
+    return () => clearFindHighlights(view)
+  }, [annotations, findCaseSensitive, findOpen, findQuery, loaded])
 
   useEffect(() => {
     const reader = frame.current
@@ -368,6 +446,95 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
     setSelection(null)
   }
 
+  function openFind() {
+    findOpenRef.current = true
+    setFindOpen(true)
+    window.setTimeout(() => {
+      findInput.current?.focus()
+      findInput.current?.select()
+    }, 0)
+  }
+
+  function closeFind() {
+    findOpenRef.current = false
+    clearFindHighlights(iframe.current?.contentWindow)
+    findRanges.current = []
+    findActiveRef.current = -1
+    findQueryKeyRef.current = ''
+    setFindOpen(false)
+    setFindQuery('')
+    setFindCaseSensitive(false)
+    setFindTotal(0)
+    setFindActiveIndex(-1)
+    window.setTimeout(() => iframe.current?.focus(), 0)
+  }
+
+  function clearFindQuery() {
+    clearFindHighlights(iframe.current?.contentWindow)
+    findRanges.current = []
+    findActiveRef.current = -1
+    findQueryKeyRef.current = ''
+    setFindQuery('')
+    setFindTotal(0)
+    setFindActiveIndex(-1)
+  }
+
+  function toggleFind() {
+    if (findOpenRef.current) closeFind()
+    else openFind()
+  }
+
+  function changeFindQuery(value: string) {
+    findActiveRef.current = -1
+    setFindQuery(value)
+  }
+
+  function toggleFindCase() {
+    findActiveRef.current = -1
+    setFindCaseSensitive(value => !value)
+  }
+
+  function showFindMatch(index: number) {
+    const ranges = findRanges.current
+    if (!ranges.length) return
+    const active = ((index % ranges.length) + ranges.length) % ranges.length
+    findActiveRef.current = active
+    setFindActiveIndex(active)
+    applyFindHighlights(iframe.current?.contentWindow, ranges, active)
+    scrollToFindRange(ranges[active])
+  }
+
+  function nextFindMatch() {
+    if (!findRanges.current.length) return
+    showFindMatch(findActiveRef.current + 1)
+  }
+
+  function previousFindMatch() {
+    if (!findRanges.current.length) return
+    showFindMatch(findActiveRef.current <= 0 ? findRanges.current.length - 1 : findActiveRef.current - 1)
+  }
+
+  function escapeFind() {
+    if (findQuery) clearFindQuery()
+    else closeFind()
+  }
+
+  function handleFindShortcut(event: KeyboardEvent) {
+    const key = event.key.toLowerCase()
+    const altFind = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    const primaryFind = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+    if (key !== 'f' || (!altFind && !primaryFind)) return false
+    event.preventDefault()
+    event.stopPropagation()
+    openFindRef.current()
+    return true
+  }
+
+  findOpenRef.current = findOpen
+  openFindRef.current = openFind
+  handleFindEscapeRef.current = escapeFind
+  handleFindShortcutRef.current = handleFindShortcut
+
   function openAsset() {
     const uuid = session.archive.uuid
     // Match Logseq's PDF annotations button: change the page behind the docked reader.
@@ -396,6 +563,20 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
       sandbox="allow-same-origin" referrerPolicy="no-referrer" title={session.archive.title} />
     <Toolbar zoomIndex={zoomIndex} onZoom={changeZoom}
       highlightMode={enabled} onHighlightMode={toggleHighlights} onClose={onClose}
+      findOpen={findOpen} onFind={toggleFind}
+      findBar={findOpen ? <FindBar
+        inputRef={findInput}
+        query={findQuery}
+        activeIndex={findActiveIndex}
+        total={findTotal}
+        caseSensitive={findCaseSensitive}
+        onQueryChange={changeFindQuery}
+        onCaseToggle={toggleFindCase}
+        onPrevious={previousFindMatch}
+        onNext={nextFindMatch}
+        onEscape={escapeFind}
+        onClose={closeFind}
+      /> : undefined}
       windowMode={presentation}
       onToggleWindow={onToggleWindow && (() => { captureReadingState(true); onToggleWindow() })}
       onOpenAsset={session.archive.uuid ? openAsset : undefined} />

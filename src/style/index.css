@@ -62,7 +62,7 @@ button:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: 
   pointer-events: none;
 }
 
-.archive-toolbar, .archive-theme-picker, .archive-highlight-editor {
+.archive-toolbar, .archive-find-picker, .archive-theme-picker, .archive-highlight-editor {
   -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
@@ -109,6 +109,33 @@ button:focus-visible { outline: 2px solid var(--reader-accent); outline-offset: 
 
 .archive-zoom { width: 47px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .archive-toolbar-divider { width: 1px; height: 17px; background: var(--reader-border); margin: 0 4px; }
+.archive-find-picker { margin-top: 6px; padding: 4px 6px; gap: 2px; width: min(320px, calc(100vw - 48px)); }
+.archive-find-input {
+  flex: 1 1 140px;
+  min-width: 64px;
+  height: 25px;
+  padding: 0 6px;
+  border: 1px solid var(--reader-border);
+  border-radius: 4px;
+  outline: none;
+  background: var(--reader-surface);
+  color: var(--reader-text);
+}
+.archive-find-input:focus {
+  border-color: var(--reader-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--reader-accent) 24%, transparent);
+}
+.archive-find-count {
+  min-width: 52px;
+  padding: 0 3px;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--reader-muted);
+  font-variant-numeric: tabular-nums;
+}
+.archive-find-count.is-empty { min-width: 68px; color: #d05b58; }
+.archive-find-case { font-size: 12px; font-weight: 650; letter-spacing: -0.02em; }
 .archive-toolbar-button:disabled, .archive-highlight-editor button:disabled { opacity: .36; cursor: default; }
 .archive-toolbar-button:enabled:hover, .archive-zoom:hover, .archive-toolbar-button[aria-pressed="true"],
 .archive-toolbar-button[aria-expanded="true"], .archive-highlight-editor button:hover {

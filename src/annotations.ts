@@ -266,14 +266,12 @@ export async function saveAnnotation(annotation: Annotation, assertCurrent: Asse
 }
 
 export async function removeAnnotation(annotation: Annotation, assertCurrent: AssertCurrent) {
-  const block = await logseq.Editor.getBlock(annotation.id, { includeChildren: true })
+  const block = await logseq.Editor.getBlock(annotation.id)
   if (!block) return
   assertCurrent()
-  // Preserve an excerpt when it has been edited or expanded with personal notes.
-  if (block.children?.length || block.content !== annotation.position.text) {
-    await logseq.Editor.removeBlockProperty(annotation.id, highlightProperty)
-  } else {
-    await logseq.Editor.removeBlock(annotation.id)
-  }
+  // Match Logseq's built-in PDF annotations: the annotation block belongs to
+  // the highlight. Deleting it also removes descendant blocks, and Logseq
+  // rewrites references to the deleted block as plain text.
+  await logseq.Editor.removeBlock(annotation.id)
   notifyAnnotationsChanged()
 }

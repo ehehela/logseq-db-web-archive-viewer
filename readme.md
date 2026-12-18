@@ -1,4 +1,4 @@
-# Logseq DB Web Archive Viewer
+# Web Archive Viewer
 
 在 Logseq DB 桌面版中阅读和标注原生 HTML 与 MHTML 附件。已在 Windows 上的 Logseq DB 2.0.4 验证。
 

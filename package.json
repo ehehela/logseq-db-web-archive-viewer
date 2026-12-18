@@ -59,7 +59,7 @@
   },
   "logseq": {
     "id": "logseq-db-web-archive-viewer",
-    "title": "DB Web Archive Viewer",
+    "title": "Web Archive Viewer",
     "icon": "./logo.jpg",
     "supportsDB": true,
     "supportsDBOnly": true

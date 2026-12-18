@@ -38,47 +38,71 @@ async function migrateWhenReady() {
 }
 
 async function main() {
-  if (!import.meta.env.VITE_IS_MOCK) {
-    if (!await logseq.App.checkCurrentIsDbGraph()) return
+  if (import.meta.env.VITE_IS_MOCK) {
+    createRoot(document.getElementById('app')!).render(<App />)
+    return
   }
-
-  const root = createRoot(document.getElementById('app')!)
-  root.render(<App />)
-  if (import.meta.env.VITE_IS_MOCK) return
-
-  setupReaderLayout()
 
   const host = window.parent.document
-  const links = installHostLinks(host)
-  links.refreshGraph()
-  void migrateWhenReady().catch(console.error)
-  const stopWatchingPdf = watchNativePdf(host, () => {
-    // A native PDF only competes with the reader docked in the main window.
-    if (useViewerStore.getState().presentation !== 'external') closeViewer()
-  })
-  const hooks = [
-    logseq.App.onCurrentGraphChanged(() => {
-      closeViewer()
-      links.refreshGraph()
-      void migrateWhenReady().catch(console.error)
-    }),
-    logseq.App.onThemeModeChanged(() => { void refreshTheme() }),
-    logseq.App.onThemeChanged(() => { void refreshTheme() })
-  ]
-  const onVisibility = ({ visible }: { visible: boolean }) => {
-    if (!visible) closeViewer(false)
+  const hooks: Array<(() => void) | undefined> = []
+  let root: ReturnType<typeof createRoot> | null = null
+  let links: ReturnType<typeof installHostLinks> | null = null
+  let stopWatchingPdf: (() => void) | null = null
+  let onVisibility: ((event: { visible: boolean }) => void) | null = null
+  let initialized = false
+
+  async function initializeForCurrentGraph(): Promise<'not-db' | 'initialized' | 'active'> {
+    if (!await logseq.App.checkCurrentIsDbGraph()) return 'not-db'
+    if (initialized) return 'active'
+
+    root = createRoot(document.getElementById('app')!)
+    root.render(<App />)
+    setupReaderLayout()
+
+    links = installHostLinks(host)
+    links.refreshGraph()
+    void migrateWhenReady().catch(console.error)
+    stopWatchingPdf = watchNativePdf(host, () => {
+      // A native PDF only competes with the reader docked in the main window.
+      if (useViewerStore.getState().presentation !== 'external') closeViewer()
+    })
+    hooks.push(
+      logseq.App.onThemeModeChanged(() => { void refreshTheme() }),
+      logseq.App.onThemeChanged(() => { void refreshTheme() })
+    )
+    onVisibility = ({ visible }: { visible: boolean }) => {
+      if (!visible) closeViewer(false)
+    }
+    logseq.on('ui:visible:changed', onVisibility)
+    void refreshTheme()
+    initialized = true
+    return 'initialized'
   }
-  logseq.on('ui:visible:changed', onVisibility)
-  void refreshTheme()
+
+  hooks.push(logseq.App.onCurrentGraphChanged(() => {
+    void (async () => {
+      const state = await initializeForCurrentGraph()
+      if (state === 'not-db') {
+        closeViewer()
+        links?.refreshGraph()
+      } else if (state === 'active') {
+        closeViewer()
+        links?.refreshGraph()
+        void migrateWhenReady().catch(console.error)
+      }
+    })().catch(console.error)
+  }))
 
   logseq.beforeunload(async () => {
-    stopWatchingPdf()
-    links.dispose()
+    stopWatchingPdf?.()
+    links?.dispose()
     for (const dispose of hooks) if (typeof dispose === 'function') dispose()
-    logseq.off('ui:visible:changed', onVisibility)
+    if (onVisibility) logseq.off('ui:visible:changed', onVisibility)
     closeViewer(false)
-    root.unmount()
+    root?.unmount()
   })
+
+  void initializeForCurrentGraph().catch(console.error)
 }
 
 if (import.meta.env.VITE_IS_MOCK) void main().catch(console.error)

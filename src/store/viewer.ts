@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Annotation } from '../annotations'
 import type { Archive } from '../archive'
 import type { Parser } from '../parser'
+import { logseq as manifest } from '../../package.json'
 
 export type ReadingTheme = 'light' | 'warm' | 'dark'
 export type ReaderPresentation = 'docked' | 'external'
@@ -20,7 +21,7 @@ interface ViewerState {
   presentation: ReaderPresentation
 }
 
-const themeKey = 'logseq-mhtml-viewer:reading-theme'
+const themeKey = `${manifest.id}:reading-theme`
 
 function readTheme(): ReadingTheme {
   try {

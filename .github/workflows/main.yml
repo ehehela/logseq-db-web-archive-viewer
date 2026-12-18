@@ -1,15 +1,15 @@
 # This is a basic workflow to help you get started with Actions
 
-name: Releases
+name: Release
 
 env:
-  PLUGIN_NAME: logseq-plugin-template-react
+  PLUGIN_NAME: logseq-db-web-archive-viewer
 
 # Controls when the action will run.
 on:
   # push:
   #   branches:
-  #     - "master"
+  #     - "main"
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 

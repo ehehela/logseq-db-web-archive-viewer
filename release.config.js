@@ -1,5 +1,5 @@
 module.exports = {
-  branches: ["master"],
+  branches: ["main"],
   plugins: [
     [
       "@semantic-release/commit-analyzer",
@@ -20,13 +20,13 @@ module.exports = {
       "@semantic-release/exec",
       {
         prepareCmd:
-          "zip -qq -r logseq-plugin-mhtml-${nextRelease.version}.zip dist readme.md logo.jpg LICENSE package.json LICENSE",
+          "zip -qq -r logseq-db-web-archive-viewer-${nextRelease.version}.zip dist readme.md logo.jpg LICENSE package.json",
       },
     ],
     [
       "@semantic-release/github",
       {
-        assets: "logseq-plugin-mhtml-*.zip",
+        assets: "logseq-db-web-archive-viewer-*.zip",
       },
     ],
   ],

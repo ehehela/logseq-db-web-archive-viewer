@@ -1,6 +1,24 @@
 {
-  "name": "logseq-mhtml-viewer",
-  "version": "1.0.3",
+  "name": "logseq-db-web-archive-viewer",
+  "version": "0.1.0",
+  "description": "Read and annotate native HTML and MHTML assets in Logseq DB graphs.",
+  "author": "ehehela",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ehehela/logseq-db-web-archive-viewer.git"
+  },
+  "homepage": "https://github.com/ehehela/logseq-db-web-archive-viewer#readme",
+  "bugs": {
+    "url": "https://github.com/ehehela/logseq-db-web-archive-viewer/issues"
+  },
+  "keywords": [
+    "logseq",
+    "logseq-plugin",
+    "logseq-db",
+    "mhtml",
+    "html",
+    "annotation"
+  ],
   "main": "dist/index.html",
   "effect": true,
   "packageManager": "pnpm@11.25.0",
@@ -40,7 +58,8 @@
     "vite": "8.4.4"
   },
   "logseq": {
-    "id": "logseq-mhtml-viewer",
+    "id": "logseq-db-web-archive-viewer",
+    "title": "DB Web Archive Viewer",
     "icon": "./logo.jpg"
   }
 }

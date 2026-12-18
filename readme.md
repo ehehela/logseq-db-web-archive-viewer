@@ -1,6 +1,8 @@
-# Logseq MHTML/HTML Viewer
+# Logseq DB Web Archive Viewer
 
 在 Logseq DB 桌面版中阅读和标注原生 HTML 与 MHTML 附件。已在 Windows 上的 Logseq DB 2.0.4 验证。
+
+本插件面向 Logseq 数据库版图谱，不支持文件版（Markdown）Logseq，也不读取原插件的批注数据。
 
 ## 安装
 
@@ -24,6 +26,10 @@
 附件由 Logseq 原生资产功能管理。此版本面向 DB 图谱的原生附件和新建批注。
 
 `archive-highlight` 是插件私有的隐藏属性，只保存单条高亮的颜色、下划线和选区定位 JSON。它使用 Logseq 允许 API 写入的内部标量类型 `string`（不是界面中的节点型 Text），因此不会为 JSON 创建额外节点，也不会把选区上下文解析为引用；`source` 则使用原生 `node` 属性引用所属资产。
+
+## 来源与许可
+
+本项目源于 [lee88688/logseq-mhtml-view-plugin](https://github.com/lee88688/logseq-mhtml-view-plugin)，已按 DB 图谱的数据模型重写并以独立插件身份维护。原始版权声明保留在 [LICENSE](./LICENSE)，本项目的修改与发行继续采用 MIT 许可。
 
 ## 开发验证
 

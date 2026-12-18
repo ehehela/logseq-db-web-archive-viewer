@@ -92,9 +92,9 @@ type ChangeListener = () => void
 const changeListeners = new Set<ChangeListener>()
 let migrationRun = 0
 
-// Tag UUIDs are graph-local. A verified tag skips schema reads and writes for
-// the rest of this plugin session; persistent version state lives in the graph.
-const verifiedSchemas = new Set<string>()
+// Copied graphs can retain tag UUIDs, so verified schemas are scoped to both
+// the current graph and its tag UUID. Persistent version state lives in the graph.
+const verifiedSchemas = new Map<string, Set<string>>()
 
 export function onAnnotationsChanged(listener: ChangeListener) {
   changeListeners.add(listener)
@@ -126,6 +126,25 @@ function compareVersions(left: string, right: string) {
   if (!a.prerelease) return 1
   if (!b.prerelease) return -1
   return a.prerelease.localeCompare(b.prerelease)
+}
+
+async function currentGraphCacheKey(): Promise<string | null> {
+  try {
+    const graph = await logseq.App.getCurrentGraph?.()
+    return graph?.path || graph?.url || graph?.name || null
+  } catch {
+    return null
+  }
+}
+
+function rememberVerifiedSchema(graphKey: string | null, tagUuid: string) {
+  if (!graphKey) return
+  let schemas = verifiedSchemas.get(graphKey)
+  if (!schemas) {
+    schemas = new Set<string>()
+    verifiedSchemas.set(graphKey, schemas)
+  }
+  schemas.add(tagUuid)
 }
 
 async function readAppliedVersion(): Promise<string | null> {
@@ -170,7 +189,8 @@ async function ensureSchema(assertCurrent: AssertCurrent) {
     created = true
   }
   if (!tag?.uuid) throw new Error('Could not create the web archive annotation tag.')
-  if (verifiedSchemas.has(tag.uuid)) return tag.uuid
+  const graphKey = await currentGraphCacheKey()
+  if (graphKey && verifiedSchemas.get(graphKey)?.has(tag.uuid)) return tag.uuid
 
   // Reconcile existing graphs as well as repairing a partial first setup.
   // Plugin properties keep their identity when their display schema changes.
@@ -178,7 +198,7 @@ async function ensureSchema(assertCurrent: AssertCurrent) {
     assertCurrent()
     await logseq.Editor.upsertProperty(name, schema)
   }
-  verifiedSchemas.add(tag.uuid)
+  rememberVerifiedSchema(graphKey, tag.uuid)
   if (created) await writeAppliedVersion()
   return tag.uuid
 }
@@ -192,9 +212,10 @@ const migrations: Array<{ version: string; run: (assertCurrent: AssertCurrent) =
 
 export async function runPendingMigrations(): Promise<'not-ready' | 'empty' | 'current' | 'migrated' | 'stale'> {
   const run = ++migrationRun
-  const [tag, builtinTags] = await Promise.all([
+  const [tag, builtinTags, graphKey] = await Promise.all([
     logseq.Editor.getTag(tagIdent),
-    logseq.DB.datascriptQuery('[:find ?class :where [?class :db/ident :logseq.class/Tag]]')
+    logseq.DB.datascriptQuery('[:find ?class :where [?class :db/ident :logseq.class/Tag]]'),
+    currentGraphCacheKey()
   ])
   if (!builtinTags?.length) return 'not-ready'
   if (!tag?.uuid) return 'empty'
@@ -202,7 +223,7 @@ export async function runPendingMigrations(): Promise<'not-ready' | 'empty' | 'c
   const applied = await readAppliedVersion()
   if (run !== migrationRun) return 'stale'
   if (applied && compareVersions(pluginVersion, applied) <= 0) {
-    verifiedSchemas.add(tag.uuid)
+    rememberVerifiedSchema(graphKey, tag.uuid)
     return 'current'
   }
 
@@ -217,7 +238,7 @@ export async function runPendingMigrations(): Promise<'not-ready' | 'empty' | 'c
       }
     }
     assertCurrent()
-    verifiedSchemas.add(tag.uuid)
+    rememberVerifiedSchema(graphKey, tag.uuid)
     await writeAppliedVersion()
     return 'migrated'
   } catch (error) {

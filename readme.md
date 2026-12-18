@@ -45,4 +45,5 @@ Logseq 目前只对真正的内置属性锁定显示名称编辑；插件属性�
 
 - `pnpm typecheck` 检查类型。
 - `pnpm build` 检查类型并构建插件。
+- `pnpm test` 运行不依赖 Logseq 隔离环境的单元测试和 DOM 组件回归测试。
 - `pnpm dev:mock` 在浏览器里选择本地合成样本，检查归档渲染和阅读主题。附件点击、批注回跳和批注保存需在 Logseq DB 桌面端验收。

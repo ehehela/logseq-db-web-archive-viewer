@@ -194,8 +194,9 @@ export function scrollToFindRange(range: Range) {
   if (!document) return
   const view = document.defaultView
   if (!view) return
-  const rect = range.getBoundingClientRect()
-  if (!rect.width && !rect.height) {
+  const rect = typeof range.getBoundingClientRect === 'function'
+    ? range.getBoundingClientRect() : null
+  if (!rect || (!rect.width && !rect.height)) {
     const element = range.startContainer.parentElement
     element?.scrollIntoView({ block: 'center', inline: 'nearest' })
     return

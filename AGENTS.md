@@ -17,9 +17,10 @@
 ## 当前可执行的检查
 
 - `pnpm typecheck`、`pnpm build`：检查类型并生成构建产物。
+- `pnpm test`：运行 `test/` 下的 Vitest + jsdom 自动化回归测试，覆盖阅读状态恢复、查找索引与高亮、查找栏和阅读器组件交互、滚动条主题、内置 PDF 辅助行为、批注编辑器与工具栏；不需要 `.test-env`、图谱或本地 Logseq。
 - `pnpm exec vite --mode mock --host 127.0.0.1`：启动用于开发预览的 mock 页面。
 
-仓库目前没有纳入版本管理的自动化功能测试或集成测试，也没有 `pnpm test` 脚本。上述命令只用于类型检查、构建或启动预览，不能作为插件功能测试通过的证据。
+仓库已有不依赖 Logseq 宿主环境的单元测试和 DOM 组件测试，但尚未纳入在真实 Logseq 中自动运行的集成测试。`pnpm test`、`pnpm typecheck`、`pnpm build` 和 mock 预览不能代替隔离环境中的宿主集成验证。
 
 ## 临时工作文件
 

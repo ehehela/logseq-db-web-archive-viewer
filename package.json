@@ -26,7 +26,8 @@
     "dev": "vite",
     "dev:mock": "vite --mode=mock --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "license": "MIT",
   "dependencies": {
@@ -42,6 +43,8 @@
     "@semantic-release/exec": "6.0.3",
     "@semantic-release/git": "10.0.1",
     "@semantic-release/npm": "9.0.2",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -52,10 +55,12 @@
     "eslint": "8.57.1",
     "eslint-plugin-react": "7.32.2",
     "eslint-plugin-react-hooks": "4.6.0",
+    "jsdom": "29.1.1",
     "prettier": "^2.8.8",
     "semantic-release": "20.1.3",
     "typescript": "6.0.3",
-    "vite": "8.4.4"
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   },
   "logseq": {
     "id": "logseq-db-web-archive-viewer",

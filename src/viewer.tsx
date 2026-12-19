@@ -4,6 +4,7 @@ import { createAnnotation, removeAnnotation, saveAnnotation, type Annotation, ty
 import { ColorMap, Editor, HighlightColor, type EditorContent } from './editor'
 import { FindBar } from './components/find-bar'
 import { Toolbar, zoomLevels } from './components/toolbar'
+import { applyDocumentTheme, documentThemeStyle } from './document-theme'
 import {
   applyFindHighlights, clearFindHighlights, createSearchIndex, findInSearchIndex, scrollToFindRange, type SearchIndex
 } from './find'
@@ -36,18 +37,7 @@ const frameStyle = `
   html::-webkit-scrollbar-thumb { background-color: var(--archive-scrollbar-thumb, #11505f); }
   html::-webkit-scrollbar-thumb:active { background-color: var(--archive-scrollbar-active, hsla(0, 0%, 100%, .2)); }
   html::-webkit-scrollbar-corner { background: transparent; }
-  html[data-archive-theme="light"] { background-color: white; }
-  html[data-archive-theme="warm"], html[data-archive-theme="warm"] body {
-    background-color: #f6efdf !important;
-  }
-  html[data-archive-theme="dark"] {
-    background-color: #dedbda;
-    filter: invert(1) hue-rotate(180deg);
-  }
-  html[data-archive-theme="dark"] img, html[data-archive-theme="dark"] video,
-  html[data-archive-theme="dark"] svg, html[data-archive-theme="dark"] canvas {
-    filter: invert(1) hue-rotate(180deg);
-  }
+  ${documentThemeStyle}
   [data-archive-target] { outline: 2px solid #ed8950; outline-offset: 2px; }
   ::highlight(archive-find-match) { background-color: rgba(255, 210, 64, 0.42); }
   ::highlight(archive-find-current) { background-color: #f59e0b; color: #18191b; }
@@ -277,10 +267,19 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
   useEffect(() => {
     const doc = frame.current?.document
     if (!doc) return
-    doc.documentElement.dataset.archiveTheme = theme
+    const updateTheme = () => applyDocumentTheme(doc, theme)
+    updateTheme()
+    const view = doc.defaultView
+    view?.addEventListener('resize', updateTheme)
+    return () => view?.removeEventListener('resize', updateTheme)
+  }, [loaded, theme])
+
+  useEffect(() => {
+    const doc = frame.current?.document
+    if (!doc) return
     doc.documentElement.style.setProperty('zoom', String(zoomLevels[zoomIndex] / 100))
     applyScrollbarTheme(doc, hostColors)
-  }, [loaded, theme, zoomIndex, hostColors])
+  }, [loaded, zoomIndex, hostColors])
 
   useEffect(() => {
     const reader = frame.current

@@ -1,6 +1,8 @@
-import { listAnnotationIds, onAnnotationsChanged } from './annotations'
+import { listAnnotationSources, onAnnotationsChanged } from './annotations'
 import { getArchive, getReferencedArchives, isUuid, type Archive } from './archive'
+import { watchAnnotationJumps } from './host-annotation-jumps'
 import { locateBlockAnnotation, openLinkedArchive } from './session'
+import annotationJumpStyle from './style/annotation-jumps.css?raw'
 
 const assetLinkSelector = 'a.asset-ref:not(.is-pdf)'
 const blockSelector = '[blockid]'
@@ -40,19 +42,24 @@ export function installHostLinks(host: Document) {
   const HostElement = host.defaultView!.Element
   const events = new AbortController()
   const options = { capture: true, signal: events.signal }
+  logseq.provideStyle({ key: 'web-archive-annotation-jumps', style: annotationJumpStyle })
+  const jumps = watchAnnotationJumps(host, id => { void locateBlockAnnotation(id) })
   let graphReady = false
-  let annotationIds = new Set<string>()
+  let annotationSources = new Map<string, string>()
   let revision = 0
 
   async function refreshAnnotations() {
     const request = ++revision
-    const ids = await listAnnotationIds()
-    if (request === revision && !events.signal.aborted) annotationIds = ids
+    const sources = await listAnnotationSources()
+    if (request !== revision || events.signal.aborted) return
+    annotationSources = sources
+    jumps.update(sources)
   }
 
   async function refreshGraph() {
     graphReady = false
-    annotationIds.clear()
+    annotationSources = new Map()
+    jumps.update(annotationSources)
     const request = ++revision
     const isDb = await logseq.App.checkCurrentIsDbGraph()
     if (request !== revision || events.signal.aborted || !isDb) return
@@ -69,7 +76,7 @@ export function installHostLinks(host: Document) {
   function annotationReference(target: EventTarget | null) {
     if (!(target instanceof HostElement)) return null
     const id = target.closest(refSelector)?.getAttribute('data-uuid')
-    return isUuid(id) && annotationIds.has(id) ? id : null
+    return isUuid(id) && annotationSources.has(id) ? id : null
   }
 
   function openAssetLink(target: Element) {
@@ -115,6 +122,7 @@ export function installHostLinks(host: Document) {
     refreshGraph: () => { void refreshGraph().catch(console.error) },
     dispose() {
       stopAnnotationChanges()
+      jumps.dispose()
       events.abort()
     }
   }

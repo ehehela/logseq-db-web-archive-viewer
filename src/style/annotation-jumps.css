@@ -1,0 +1,28 @@
+button[data-web-archive-annotation-jump] {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-inline-end: 0.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--ls-link-text-color, currentColor);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+button[data-web-archive-annotation-jump]::before {
+  content: "↗";
+  font: 600 1rem/1 system-ui, sans-serif;
+}
+
+button[data-web-archive-annotation-jump]:hover {
+  background: var(--ls-tertiary-background-color, rgb(127 127 127 / 16%));
+}
+
+button[data-web-archive-annotation-jump]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}

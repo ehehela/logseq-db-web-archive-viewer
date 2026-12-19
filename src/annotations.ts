@@ -67,13 +67,15 @@ export async function listAnnotations(archive: Archive): Promise<Annotation[]> {
   return rows.map(decodeAnnotation).filter((note): note is Annotation => note !== null)
 }
 
-export async function listAnnotationIds(): Promise<Set<string>> {
-  const rows: unknown[][] = await logseq.DB.datascriptQuery(`[:find ?uuid
-    :where [?class :db/ident :${tagIdent}]
-           [?annotation :block/tags ?class]
-           [?annotation :block/uuid ?uuid]
-           [?annotation :${propertyNamespace}/${highlightProperty} _]]`) ?? []
-  return new Set(rows.map(([uuid]) => uuid).filter(isUuid))
+export async function listAnnotationSources(): Promise<Map<string, string>> {
+  const rows: unknown[][] = await logseq.DB.datascriptQuery(
+    `[:find ?uuid ?source-uuid :where ${clauses}`
+  ) ?? []
+  const sources = new Map<string, string>()
+  for (const [uuid, source] of rows) {
+    if (isUuid(uuid) && isUuid(source)) sources.set(uuid, source)
+  }
+  return sources
 }
 
 export async function getAnnotationSource(id: string): Promise<string | null> {

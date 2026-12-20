@@ -4,7 +4,6 @@ import { createAnnotation, removeAnnotation, saveAnnotation, type Annotation, ty
 import { ColorMap, Editor, HighlightColor, type EditorContent } from './editor'
 import { FindBar } from './components/find-bar'
 import { Toolbar, zoomLevels } from './components/toolbar'
-import { applyDocumentTheme, documentThemeStyle } from './document-theme'
 import {
   applyFindHighlights, clearFindHighlights, createSearchIndex, findInSearchIndex, scrollToFindRange, type SearchIndex
 } from './find'
@@ -37,7 +36,6 @@ const frameStyle = `
   html::-webkit-scrollbar-thumb { background-color: var(--archive-scrollbar-thumb, #11505f); }
   html::-webkit-scrollbar-thumb:active { background-color: var(--archive-scrollbar-active, hsla(0, 0%, 100%, .2)); }
   html::-webkit-scrollbar-corner { background: transparent; }
-  ${documentThemeStyle}
   [data-archive-target] { outline: 2px solid #ed8950; outline-offset: 2px; }
   ::highlight(archive-find-match) { background-color: rgba(255, 210, 64, 0.42); }
   ::highlight(archive-find-current) { background-color: #f59e0b; color: #18191b; }
@@ -263,16 +261,6 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
     }
     bumpLoaded(value => value + 1)
   }, [captureReadingState])
-
-  useEffect(() => {
-    const doc = frame.current?.document
-    if (!doc) return
-    const updateTheme = () => applyDocumentTheme(doc, theme)
-    updateTheme()
-    const view = doc.defaultView
-    view?.addEventListener('resize', updateTheme)
-    return () => view?.removeEventListener('resize', updateTheme)
-  }, [loaded, theme])
 
   useEffect(() => {
     const doc = frame.current?.document
@@ -558,8 +546,10 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
   return <section className="archive-view" data-reading-theme={theme} data-window-mode={presentation}
     aria-label={session.archive.title}
     onPointerDown={dismissOutsideSelection}>
-    <iframe ref={iframe} src={session.parser.getUrl()} onLoad={onLoad}
-      sandbox="allow-same-origin" referrerPolicy="no-referrer" title={session.archive.title} />
+    <div className="archive-document">
+      <iframe ref={iframe} src={session.parser.getUrl()} onLoad={onLoad}
+        sandbox="allow-same-origin" referrerPolicy="no-referrer" title={session.archive.title} />
+    </div>
     <Toolbar zoomIndex={zoomIndex} onZoom={changeZoom}
       highlightMode={enabled} onHighlightMode={toggleHighlights} onClose={onClose}
       findOpen={findOpen} onFind={toggleFind}

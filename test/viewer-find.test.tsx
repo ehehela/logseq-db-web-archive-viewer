@@ -13,8 +13,12 @@ vi.mock('@notelix/web-marker', () => ({
 }))
 
 import { Viewer } from '../src/viewer'
+import { setReadingTheme } from '../src/store/viewer'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setReadingTheme('light')
+})
 
 function createSession() {
   return {
@@ -44,6 +48,21 @@ function renderViewer() {
 }
 
 describe('Viewer in-page find', () => {
+  it('switches reading modes on an existing dark archive with a background image', () => {
+    const { iframe, document } = renderViewer()
+    document.body.style.cssText = 'color: white; background: black linear-gradient(black, gray)'
+    const archiveStyles = document.body.style.cssText
+    const viewer = iframe.closest('.archive-view')
+    fireEvent.click(screen.getByRole('button', { name: 'Reading theme' }))
+
+    for (const theme of ['Warm', 'Dark', 'Light']) {
+      fireEvent.click(screen.getByRole('button', { name: theme }))
+      expect(viewer?.getAttribute('data-reading-theme')).toBe(theme.toLowerCase())
+      expect(iframe.contentDocument).toBe(document)
+      expect(document.body.style.cssText).toBe(archiveStyles)
+    }
+  })
+
   it('searches the archive iframe, highlights matches, navigates and clears across Escape presses', () => {
     const { registry, onClose } = renderViewer()
     fireEvent.click(screen.getByRole('button', { name: 'Find in page' }))

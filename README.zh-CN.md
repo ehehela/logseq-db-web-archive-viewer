@@ -1,5 +1,7 @@
 # Web Archive Viewer
 
+[English](./README.md)
+
 在 Logseq DB 中阅读和标注 HTML 与 MHTML 附件。
 
 ![在 Logseq 上传并打开 AbstractTrees.jl 网页归档，添加批注，切换阅读主题和阅读器窗口](./demo.gif)

@@ -7,4 +7,6 @@ dist-ssr
 .vscode
 .idea
 /tmp/
+/test/fixtures/Archive Verification.zip
+/test/fixtures/local/
 /logseq-mhtml-view-plugin.code-workspace

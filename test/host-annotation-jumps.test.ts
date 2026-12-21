@@ -29,14 +29,13 @@ function buttonIn(title: Element) {
 afterEach(() => document.body.replaceChildren())
 
 describe('annotation jump buttons', () => {
-  it('prepends one usable button to the original annotation under its source asset', () => {
+  it('prepends one usable button per rendered annotation block', () => {
     const asset = makeAsset()
     const title = appendBlock(asset, 'annotation')
     const note = appendBlock(asset, 'note')
-    const embed = appendBlock(document.body, 'annotation')
-    const reference = document.createElement('span')
-    reference.className = 'block-title-wrap'
-    note.append(reference)
+    const embed = appendBlock(note.closest('.ls-block')!, 'annotation')
+    title.insertAdjacentHTML('beforeend', '<a class="page-ref" data-uuid="annotation"><span class="block-title-wrap">Reference</span></a>')
+    const reference = title.querySelector('.page-ref')!
     const bubble = vi.fn()
     asset.addEventListener('click', bubble)
     asset.addEventListener('pointerdown', bubble)
@@ -44,17 +43,19 @@ describe('annotation jump buttons', () => {
     const watcher = watchAnnotationJumps(document, jump)
 
     try {
-      const sources = new Map([['annotation', 'asset']])
-      watcher.update(sources)
-      watcher.update(sources)
+      const annotationIds = new Set(['annotation'])
+      watcher.update(annotationIds)
+      watcher.update(annotationIds)
       const button = buttonIn(title)!
       expect(title.firstChild).toBe(button)
-      expect(title.textContent).toBe('Saved passage')
+      expect(title.textContent).toBe('Saved passageReference')
       expect(title.querySelectorAll('button')).toHaveLength(1)
       expect(button.getAttribute('aria-label')).toBe('Jump to original passage')
       expect(button.tabIndex).toBe(-1)
       expect(buttonIn(note)).toBeNull()
-      expect(buttonIn(embed)).toBeNull()
+      expect(buttonIn(reference)).toBeNull()
+      expect(embed.firstChild).toBe(buttonIn(embed))
+      expect(embed.querySelectorAll('button')).toHaveLength(1)
       button.click()
       expect(jump).not.toHaveBeenCalled()
       button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
@@ -67,19 +68,18 @@ describe('annotation jump buttons', () => {
     expect(buttonIn(title)).toBeNull()
   })
 
-  it('restores the button when Logseq redraws a title and clears it when sources change', async () => {
-    const asset = makeAsset()
+  it('decorates a zoomed root when Logseq renders it and clears the button when the annotation becomes invalid', async () => {
     const watcher = watchAnnotationJumps(document, vi.fn())
 
     try {
-      watcher.update(new Map([['annotation', 'asset']]))
-      const title = appendBlock(asset, 'annotation')
+      watcher.update(new Set(['annotation']))
+      const title = appendBlock(document.body, 'annotation')
       await vi.waitFor(() => expect(buttonIn(title)).not.toBeNull())
 
       title.textContent = 'Redrawn passage'
       await vi.waitFor(() => expect(buttonIn(title)).not.toBeNull())
       expect(title.textContent).toBe('Redrawn passage')
-      watcher.update(new Map([['annotation', 'other-asset']]))
+      watcher.update(new Set(['other-annotation']))
       expect(buttonIn(title)).toBeNull()
     } finally {
       watcher.dispose()

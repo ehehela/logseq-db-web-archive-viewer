@@ -34,11 +34,15 @@ const clauses = `
  [?annotation :block/uuid ?uuid]
  [?annotation :${propertyNamespace}/${sourceProperty} ?source]
  [?source :block/uuid ?source-uuid]
+ [?asset-type :db/ident :logseq.class/Asset]
+ [?source :block/tags ?asset-type]
+ [?source :logseq.property.asset/type ?format]
+ [(contains? #{"html" "mhtml"} ?format)]
  [?annotation :${propertyNamespace}/${highlightProperty} ?data]]`
 
 function decodeAnnotation(row: unknown[]): Annotation | null {
-  const [id, , stored] = row
-  if (!isUuid(id) || typeof stored !== 'string') return null
+  const [id, source, stored] = row
+  if (!isUuid(id) || !isUuid(source) || typeof stored !== 'string') return null
 
   let data
   try {
@@ -67,15 +71,14 @@ export async function listAnnotations(archive: Archive): Promise<Annotation[]> {
   return rows.map(decodeAnnotation).filter((note): note is Annotation => note !== null)
 }
 
-export async function listAnnotationSources(): Promise<Map<string, string>> {
-  const rows: unknown[][] = await logseq.DB.datascriptQuery(
-    `[:find ?uuid ?source-uuid :where ${clauses}`
-  ) ?? []
-  const sources = new Map<string, string>()
-  for (const [uuid, source] of rows) {
-    if (isUuid(uuid) && isUuid(source)) sources.set(uuid, source)
+export async function listAnnotationIds(): Promise<Set<string>> {
+  const rows: unknown[][] = await logseq.DB.datascriptQuery(`${fields} :where ${clauses}`) ?? []
+  const ids = new Set<string>()
+  for (const row of rows) {
+    const annotation = decodeAnnotation(row)
+    if (annotation) ids.add(annotation.id)
   }
-  return sources
+  return ids
 }
 
 export async function getAnnotationSource(id: string): Promise<string | null> {

@@ -1,4 +1,4 @@
-import { listAnnotationSources, onAnnotationsChanged } from './annotations'
+import { listAnnotationIds, onAnnotationsChanged } from './annotations'
 import { getArchive, getReferencedArchives, isUuid, type Archive } from './archive'
 import { watchAnnotationJumps } from './host-annotation-jumps'
 import { locateBlockAnnotation, openLinkedArchive } from './session'
@@ -45,21 +45,21 @@ export function installHostLinks(host: Document) {
   logseq.provideStyle({ key: 'web-archive-annotation-jumps', style: annotationJumpStyle })
   const jumps = watchAnnotationJumps(host, id => { void locateBlockAnnotation(id) })
   let graphReady = false
-  let annotationSources = new Map<string, string>()
+  let annotationIds = new Set<string>()
   let revision = 0
 
   async function refreshAnnotations() {
     const request = ++revision
-    const sources = await listAnnotationSources()
+    const ids = await listAnnotationIds()
     if (request !== revision || events.signal.aborted) return
-    annotationSources = sources
-    jumps.update(sources)
+    annotationIds = ids
+    jumps.update(ids)
   }
 
   async function refreshGraph() {
     graphReady = false
-    annotationSources = new Map()
-    jumps.update(annotationSources)
+    annotationIds = new Set()
+    jumps.update(annotationIds)
     const request = ++revision
     const isDb = await logseq.App.checkCurrentIsDbGraph()
     if (request !== revision || events.signal.aborted || !isDb) return
@@ -76,7 +76,7 @@ export function installHostLinks(host: Document) {
   function annotationReference(target: EventTarget | null) {
     if (!(target instanceof HostElement)) return null
     const id = target.closest(refSelector)?.getAttribute('data-uuid')
-    return isUuid(id) && annotationSources.has(id) ? id : null
+    return isUuid(id) && annotationIds.has(id) ? id : null
   }
 
   function openAssetLink(target: Element) {

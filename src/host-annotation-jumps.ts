@@ -4,21 +4,16 @@ const buttonSelector = 'button[data-web-archive-annotation-jump]'
 
 export function watchAnnotationJumps(host: Document, onJump: (id: string) => void) {
   const view = host.defaultView!
-  let sources: ReadonlyMap<string, string> = new Map()
+  let annotationIds: ReadonlySet<string> = new Set()
 
   function syncTitle(title: Element) {
     if (!title.isConnected) return
     const content = title.closest('.block-content[blockid]')
     const block = content?.closest(outlineBlockSelector)
     const id = block?.getAttribute('blockid')
-    const source = id && sources.get(id)
-    const parent = block?.parentElement?.closest(outlineBlockSelector)
     const existing = title.querySelector<HTMLButtonElement>(`:scope > ${buttonSelector}`)
 
-    // References and embeds can show the same title. Decorate the annotation's
-    // own block only when it is rendered under the source asset.
-    if (!id || content?.getAttribute('blockid') !== id || !source ||
-        parent?.getAttribute('blockid') !== source) {
+    if (!id || content?.getAttribute('blockid') !== id || !annotationIds.has(id)) {
       existing?.remove()
       return
     }
@@ -46,7 +41,7 @@ export function watchAnnotationJumps(host: Document, onJump: (id: string) => voi
   }
 
   const observer = new view.MutationObserver(records => {
-    if (!sources.size) return
+    if (!annotationIds.size) return
     for (const record of records) {
       if (record.type === 'attributes' && record.target instanceof view.Element) {
         syncSubtree(record.target)
@@ -65,9 +60,9 @@ export function watchAnnotationJumps(host: Document, onJump: (id: string) => voi
   observer.observe(host.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['blockid'] })
 
   return {
-    update(nextSources: ReadonlyMap<string, string>) {
-      sources = nextSources
-      if (sources.size) syncSubtree(host.body)
+    update(ids: ReadonlySet<string>) {
+      annotationIds = ids
+      if (annotationIds.size) syncSubtree(host.body)
       else host.querySelectorAll(buttonSelector).forEach(button => button.remove())
     },
     dispose() {

@@ -27,8 +27,6 @@ This project grew out of [logseq-mhtml-view-plugin](https://github.com/lee88688/
 
 Both methods delete the highlight, its annotation block, and any child blocks.
 
-See [Plugin design and behavior (Chinese)](./DESIGN.md) for details on interactions, the data model, and migration.
-
 ## Origins and license
 
 The original copyright notice is preserved in [LICENSE](./LICENSE). This project's modifications and releases continue to use the MIT license.

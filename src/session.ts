@@ -17,20 +17,20 @@ function releaseSession() {
 
 export function closeViewer(hide = true) {
   releaseSession()
-  useViewerStore.setState({ view: { type: 'closed' }, annotations: [], presentation: 'docked' })
+  useViewerStore.setState({ view: { type: 'closed' }, jumpTarget: undefined, annotations: [], presentation: 'docked' })
   if (import.meta.env.VITE_IS_MOCK) return
   setReaderDockOpen(false)
   if (hide && logseq.isMainUIVisible) logseq.hideMainUI()
 }
 
 function beginRequest() {
-  releaseSession()
+  controller?.abort()
   controller = new AbortController()
   return controller.signal
 }
 
 function present(view: View) {
-  useViewerStore.setState({ view, annotations: [] })
+  useViewerStore.setState({ view, jumpTarget: undefined, annotations: [] })
   if (import.meta.env.VITE_IS_MOCK) return
   if (useViewerStore.getState().presentation === 'external') return
   closeNativePdf(window.parent.document)
@@ -51,6 +51,20 @@ function parseArchive(archive: Archive, content: ArrayBuffer) {
 }
 
 async function openArchive(archive: Archive, signal: AbortSignal, target?: string) {
+  const { view, annotations: currentAnnotations } = useViewerStore.getState()
+  if (target && view.type === 'ready' && view.archive.id === archive.id && view.archive.uuid === archive.uuid) {
+    if (!currentAnnotations.some(annotation => annotation.id === target)) {
+      const annotations = await listAnnotations(archive)
+      if (signal.aborted) return
+      useViewerStore.setState({ annotations, jumpTarget: { id: target } })
+    } else {
+      useViewerStore.setState({ jumpTarget: { id: target } })
+    }
+    return
+  }
+
+  parser?.destroy()
+  parser = undefined
   present({ type: 'loading', archive })
   try {
     const [content, annotations] = await Promise.all([
@@ -65,7 +79,11 @@ async function openArchive(archive: Archive, signal: AbortSignal, target?: strin
     }
 
     parser = nextParser
-    useViewerStore.setState({ view: { type: 'ready', archive, parser, target }, annotations })
+    useViewerStore.setState({
+      view: { type: 'ready', archive, parser },
+      jumpTarget: target ? { id: target } : undefined,
+      annotations
+    })
   } catch (error) {
     if (signal.aborted) return
     present({ type: 'error', message: errorMessage(error), retry: () => {
@@ -75,8 +93,6 @@ async function openArchive(archive: Archive, signal: AbortSignal, target?: strin
 }
 
 async function openFromBlock(resolve: (signal: AbortSignal) => Promise<void>) {
-  // An external reader stays mounted while it switches to another archive.
-  if (useViewerStore.getState().presentation !== 'external') closeViewer(false)
   const signal = beginRequest()
   try {
     const isDb = await logseq.App.checkCurrentIsDbGraph()
@@ -94,6 +110,7 @@ async function openFromBlock(resolve: (signal: AbortSignal) => Promise<void>) {
 }
 
 export function openLinkedArchive(resolve: () => Promise<Archive | null>) {
+  if (useViewerStore.getState().presentation !== 'external') closeViewer(false)
   return openFromBlock(async (signal) => {
     const archive = await resolve()
     if (signal.aborted) return
@@ -122,6 +139,7 @@ export async function previewLocalFile(file: File) {
   const format = /\.(html|mhtml)$/i.exec(file.name)?.[1].toLowerCase()
   if (format !== 'html' && format !== 'mhtml') return
   const archive: Archive = { id: 0, uuid: '', title: file.name, format }
+  releaseSession()
   const signal = beginRequest()
   present({ type: 'loading', archive })
   try {

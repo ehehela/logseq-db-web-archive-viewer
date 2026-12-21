@@ -11,10 +11,11 @@ export type View =
   | { type: 'closed' }
   | { type: 'loading'; archive: Archive }
   | { type: 'error'; message: string; retry?: () => void }
-  | { type: 'ready'; archive: Archive; parser: Parser; target?: string }
+  | { type: 'ready'; archive: Archive; parser: Parser }
 
 interface ViewerState {
   view: View
+  jumpTarget?: { id: string }
   annotations: Annotation[]
   theme: ReadingTheme
   hostColors: Record<string, string | undefined>

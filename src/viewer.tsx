@@ -76,6 +76,8 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
   onClose?: () => void
 }) {
   const initialReadingState = useRef(savedReadingState).current
+  const jumpTarget = useViewerStore(state => state.jumpTarget)
+  const initialJumpTarget = useRef(jumpTarget).current
   const initialZoom = initialReadingState && Number.isInteger(initialReadingState.zoomIndex) &&
     initialReadingState.zoomIndex >= 0 && initialReadingState.zoomIndex < zoomLevels.length
     ? initialReadingState.zoomIndex : 2
@@ -336,16 +338,18 @@ export function Viewer({ session, presentation = 'docked', savedReadingState = n
 
   useEffect(() => {
     const reader = frame.current
-    if (!reader || !session.target || initialReadingState) return
+    if (!reader || !loaded || !jumpTarget || (initialReadingState && jumpTarget === initialJumpTarget)) return
     // The target is a validated DB block UUID.
-    const element = reader.document.querySelector(`[highlight-id="${session.target}"]`)
+    const element = reader.document.querySelector(`[highlight-id="${jumpTarget.id}"]`)
     if (element) {
+      setNotice('')
       element.setAttribute('data-archive-target', '')
       element.scrollIntoView({ block: 'center' })
+      return () => element.removeAttribute('data-archive-target')
     } else {
       setNotice('The original passage could not be located in this archive.')
     }
-  }, [initialReadingState, loaded, session.target])
+  }, [initialJumpTarget, initialReadingState, jumpTarget, loaded])
 
   useEffect(() => {
     if (!loaded) return

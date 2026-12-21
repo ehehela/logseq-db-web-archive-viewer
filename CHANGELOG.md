@@ -1,3 +1,10 @@
+## [1.0.1](https://github.com/ehehela/logseq-db-web-archive-viewer/compare/v1.0.0...v1.0.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **release:** bundle bilingual plugin readmes ([4979a9e](https://github.com/ehehela/logseq-db-web-archive-viewer/commit/4979a9e256ee2dd4ab84665cf2840bb987da9e50))
+
 # 1.0.0 (2026-12-21)
 
 

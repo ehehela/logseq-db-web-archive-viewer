@@ -1,6 +1,6 @@
 {
   "name": "logseq-db-web-archive-viewer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Read and annotate native HTML and MHTML assets in Logseq DB graphs.",
   "author": "ehehela",
   "repository": {

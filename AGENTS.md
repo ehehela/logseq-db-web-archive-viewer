@@ -31,3 +31,8 @@ node ../logseq-test-env/import-graph.cjs $run.DebugLog 'test/fixtures/Archive Ve
 ## 提交消息
 
 使用约定式提交（Conventional Commits）。标题采用 `<type>: <description>`，需要注明范围时使用 `<type>(<scope>): <description>`。
+
+
+## 功能开发
+
+所设计的功能约定应该记录至 [DESIGN.md](./DESIGN.md)。

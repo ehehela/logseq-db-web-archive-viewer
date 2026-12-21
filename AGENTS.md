@@ -2,7 +2,7 @@
 
 ## 构建与回归
 
-使用 Node.js 22.12 或更新版本，以及 `package.json` 中 `packageManager` 指定的 pnpm 版本。从仓库根目录执行：
+使用 Node.js 22.14 或更新版本，以及 `package.json` 中 `packageManager` 指定的 pnpm 版本。从仓库根目录执行：
 
 ```powershell
 pnpm install --frozen-lockfile

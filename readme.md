@@ -1,45 +1,29 @@
 # Web Archive Viewer
 
-在 Logseq DB 桌面版中阅读和标注原生 HTML 与 MHTML 附件。已在 Windows 上的 Logseq DB 2.0.4 验证。
+在 Logseq DB 中阅读和标注 HTML 与 MHTML 附件。
 
-插件清单声明了 `supportsDB: true` 和 `supportsDBOnly: true`。运行时入口还会先检查当前是否为 DB 图谱；MD 图谱直接返回，不挂载 React 界面、不注入布局，也不注册附件监听、主题回调或迁移任务。
+![在 Logseq 上传并打开 AbstractTrees.jl 网页归档，添加批注，切换阅读主题和阅读器窗口](./demo.gif)
 
-本插件面向 Logseq 数据库版图谱，不支持文件版（Markdown）Logseq，也不读取原插件的批注数据。
+本项目源于面向 Logseq OG 的 [logseq-mhtml-view-plugin](https://github.com/lee88688/logseq-mhtml-view-plugin)，现作为独立插件维护，仅支持 Logseq DB。本插件无法直接读取旧版批注。两版沿用了相同的文本选区定位字段，如需迁移，可基于原始 HTML/MHTML 文件编写转换脚本，将旧批注关联到 DB 图谱中的对应附件，并验证定位结果。
 
 ## 安装
 
-1. 使用 Node.js 24 LTS 和 pnpm 11.25.0，运行 `pnpm install --frozen-lockfile` 和 `pnpm build`。
-2. 在 Logseq 的插件管理器选择「加载未打包的插件」，指向包含 `package.json` 的项目目录。
+1. 从 [GitHub Releases](https://github.com/ehehela/logseq-db-web-archive-viewer/releases) 下载预构建的插件 ZIP 并解压。
+2. 在 Logseq DB 的插件管理器中选择「加载未打包的插件」，指向解压后含有 `package.json` 的目录。如果看不到该选项，先启用开发者模式。
 
 ## 使用
 
-1. 在 Logseq 内置的 `#Asset` 标签页选择「新建」，添加 `.mhtml` 或 `.html` 文件。
-2. 直接点击附件文件名或正文中的附件引用，在 Logseq 内打开网页预览。一个块引用多份归档时，点击要打开的那一项。
-3. 打开预览工具栏里的 **Highlight mode**，选中文字后设置颜色或下划线；应用后选区被消费成已保存高亮，浮动菜单自动收起。资产下的 **Web Archive Annotation** 块保存摘录和选区信息。
-4. 已保存的高亮无需开启 **Highlight mode**，重新打开归档后直接点击高亮区域即可修改颜色、下划线或删除。删除高亮会同时删除整个批注块及其所有子块，其他块对它的引用会变成纯文本，与 Logseq 内置 PDF 批注的行为一致。点击正文其他位置、工具栏或 Logseq 笔记区域，或者取消文字选区后，浮动菜单会自动收起；拖动选择高亮文字仍可用于复制。
-5. 在笔记中可以引用批注块，单击该引用即可打开原件并跳到对应选区。需要围绕批注长期记录时，请在普通笔记块中引用批注块，再把笔记写到这个引用块自己的子节点下；不要直接在批注块下添加子节点。批注块被删除后，引用块会变成纯文本，引用块及其子节点仍会保留。
-6. 在 **Reading theme** 里切换浅色、暖色或暗色。预览器会记住上次选择。
-7. 网页阅读区右侧的滚动条沿用当前 Logseq 主题的滑块、轨道、悬停颜色和宽度配置；切换 Logseq 外观后同步更新。
-8. 预览工具栏里的 **Show asset and annotations** 会在保持阅读器打开的同时，将右侧笔记区切换到该资产的批注页面。
-9. 互斥只针对共用主窗口左侧位置的内置停靠阅读器：内置 PDF 打开时会收起停靠的网页阅读器，打开停靠的网页阅读器时会关闭内置 PDF。任一方在独立窗口时，另一方仍可在主窗口打开。
-10. 预览工具栏里的 **Open in external window** 会把阅读器移到唯一的独立 Logseq 原生窗口，同时让主窗口恢复布局。独立 HTML 阅读器存在期间，再点击其他 HTML 或 MHTML 会在同一窗口内切换归档，不会新建第二个独立窗口，也不会改为停靠打开。
-11. 在独立窗口点击 **Open in app window** 会关闭独立窗口并把当前归档恢复到左侧停靠；若此时主窗口有内置 PDF，恢复停靠前会先关闭它。独立窗口里可继续切换阅读主题、做批注和查看资产批注页；用窗口关闭按钮或工具栏 **Close archive** 结束阅读不会恢复停靠窗口。
-12. 在停靠与独立窗口之间切换时，会保留当前缩放和阅读位置。阅读区域宽度一致时恢复精确位置；宽度变化导致网页重新排版时，按滚动比例做近似恢复。关闭归档或切换到其他归档后重新打开，会回到默认缩放和页面顶部。
-13. 工具栏里的 **Find in page**（也可在阅读器内按 `Alt+F`，或焦点位于阅读器时按 `Ctrl+F`／`Cmd+F`）会打开查找栏，实时匹配可见正文并高亮全部结果。默认忽略大小写和变音符号，可用 **Aa** 切换为区分大小写；`Enter`／下一个按钮跳转到下一个匹配，`Shift+Enter`／上一个按钮跳转到上一个，到达末尾后会循环并显示“当前／总数”。输入非空时按 `Esc` 先清空搜索，输入为空时再次按 `Esc` 关闭查找栏。
+1. 在笔记块中输入 `/`，选择 **Upload an asset**，上传 `.html` 或 `.mhtml` 文件。点击附件名打开阅读器。
+2. 点击 **Highlight mode**，选中一段文字，在浮动菜单中选择高亮颜色或下划线。保存后的批注会出现在资产下方。
+3. 点击批注旁的跳转箭头，回到原文中的高亮位置。也可以点击 **Show asset and annotations** 查看该附件的批注。
+4. 点击 **Reading theme** 切换浅色、暖色或暗色。点击 **Open in external window** 在独立窗口阅读，再用 **Open in app window** 回到主窗口。
 
-附件由 Logseq 原生资产功能管理。此版本面向 DB 图谱的原生附件和新建批注。
-
-`archive-highlight` 是插件私有的隐藏属性，只保存单条高亮的颜色、下划线和选区定位 JSON。它使用 Logseq 允许 API 写入的内部标量类型 `string`（不是界面中的节点型 Text），因此不会为 JSON 创建额外节点，也不会把选区上下文解析为引用；`archive-source` 使用原生 `node` 属性引用所属资产，同样设置为默认隐藏。隐藏只影响默认块属性展示，不改变属性值存储、查询和批注读取。
-
-插件在图谱中创建的完整标识由插件 ID 隔离：`plugin.class.logseq-db-web-archive-viewer/WebArchiveAnnotation`、`plugin.property.logseq-db-web-archive-viewer/archive-source` 和 `plugin.property.logseq-db-web-archive-viewer/archive-highlight`。用户自己创建的同名属性或标签是不同对象，不会被插件覆盖；首次保存批注时如果这些插件对象已经存在，则会复用。批注块是插件维护的高亮镜像记录，其生命周期由对应高亮决定：可以按 Logseq 原生方式引用或查询，但不要手动修改正文，不要在其下添加子块、评论，也不要添加额外标签或属性；请勿删除插件标签或修改其属性类型和基数。移除高亮时，插件会删除整个批注块及其所有后代，行为与 Logseq 删除内置 PDF 批注一致。手写复用时必须同时满足批注标签、资产来源和合法的 `version: 1` 选区 JSON，否则阅读器会忽略该记录或报告引用不是有效批注。
-
-数据迁移按插件版本执行：每个图谱在自己的插件沙箱存储 `migrations.json` 中记录上次完成迁移的插件版本。插件启动或切换图谱时读取该记录；只有图谱已有插件数据、且其版本早于当前插件（或旧图谱没有记录）时，才运行待处理的迁移并写回当前版本。同一版本后续启动和新批注都不会重复执行 schema 更新；全新图谱在首次创建批注时直接写入当前定义和版本记录。
-
-Logseq 目前只对真正的内置属性锁定显示名称编辑；插件属性没有只读或禁止重命名的 schema 选项。用户在界面中修改这两个属性的显示名称不会改变其 `db/ident`，插件仍按完整标识读写；如未来 Logseq 开放插件属性的只读元数据，可再接入锁定能力。
+详细交互、数据模型和迁移约定见 [插件设计与行为](./DESIGN.md)。
 
 ## 来源与许可
 
-本项目源于 [lee88688/logseq-mhtml-view-plugin](https://github.com/lee88688/logseq-mhtml-view-plugin)，已按 DB 图谱的数据模型重写并以独立插件身份维护。原始版权声明保留在 [LICENSE](./LICENSE)，本项目的修改与发行继续采用 MIT 许可。
+原始版权声明保留在 [LICENSE](./LICENSE)，本项目的修改与发行继续采用 MIT 许可。
+构建生成的依赖许可清单位于 `dist/THIRD-PARTY-LICENSES.md`，随插件 ZIP 分发。
 
 ## 开发验证
 

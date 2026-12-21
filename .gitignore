@@ -7,3 +7,4 @@ dist-ssr
 .vscode
 .idea
 /tmp/
+/logseq-mhtml-view-plugin.code-workspace

@@ -19,7 +19,7 @@ module.exports = {
       "@semantic-release/exec",
       {
         prepareCmd:
-          "pnpm build && zip -qq -r logseq-db-web-archive-viewer-${nextRelease.version}.zip dist readme.md logo.jpg LICENSE package.json",
+          "pnpm build && test -s dist/THIRD-PARTY-LICENSES.md && cp node_modules/@logseq/libs/dist/lsplugin.user.js.LICENSE.txt dist/LOGSEQ-SDK-NOTICES.txt && zip -qq -r logseq-db-web-archive-viewer-${nextRelease.version}.zip dist icon.png LICENSE package.json",
       },
     ],
     "@semantic-release/git",
